@@ -37,7 +37,32 @@ final class SiteIconStore: ObservableObject {
         "twitter.com": "x.com",
         "amazon.ca": "amazon.com",
         "steamcommunity.com": "store.steampowered.com",
+        "outlook.office.com": "outlook.live.com",
+        "outlook.office365.com": "outlook.live.com",
     ]
+
+    /// Single-colour logos drawn in the text colour, so they read in light and dark.
+    static let monochrome: Set<String> = ["nytimes.com", "bbc.com", "lichess.org", "sportsnet.ca"]
+
+    enum Fit { case fills, round, glyph }
+    private static var fitCache: [ObjectIdentifier: Fit] = [:]
+
+    /// How a logo sits in its tile: already a square, a round badge, or a bare mark.
+    static func fit(_ image: NSImage) -> Fit {
+        let key = ObjectIdentifier(image)
+        if let cached = fitCache[key] { return cached }
+        var result = Fit.glyph
+        if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), rep.pixelsWide > 4 {
+            let w = rep.pixelsWide, h = rep.pixelsHigh
+            func opaque(_ x: Int, _ y: Int) -> Bool { (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.9 }
+            let c = max(1, Int(Double(w) * 0.12)), e = max(1, Int(Double(w) * 0.06))
+            let corners = [(c, c), (w - 1 - c, c), (c, h - 1 - c), (w - 1 - c, h - 1 - c)].allSatisfy { opaque($0.0, $0.1) }
+            let edges = [(w / 2, e), (w / 2, h - 1 - e), (e, h / 2), (w - 1 - e, h / 2)].allSatisfy { opaque($0.0, $0.1) }
+            result = corners ? .fills : edges ? .round : .glyph
+        }
+        fitCache[key] = result
+        return result
+    }
 
     /// Up to `limit` sites with different logos, in order.
     static func distinct(_ domains: [String], limit: Int) -> [String] {
@@ -113,20 +138,33 @@ final class SiteIconStore: ObservableObject {
     }
 }
 
-/// A site's logo as a small rounded square, or its first letter until it loads.
+/// A site's logo as a small rounded tile, or its first letter until it loads.
+/// Logos that fill their square (Instagram, Hulu) are shown edge to edge; ones
+/// with a transparent background (YouTube, Netflix, Steam) sit inset on a solid
+/// tile, so every logo is the same shape and overlapping ones don't show through.
 struct SiteIcon: View {
     let domain: String
     var size: CGFloat = 16
     @ObservedObject private var store = SiteIconStore.shared
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
         Group {
             if let image = store.icon(for: domain) {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
+                if SiteIconStore.monochrome.contains(domain) {
+                    tile.overlay(
+                        logo(image).renderingMode(.template).aspectRatio(contentMode: .fit)
+                            .foregroundStyle(.primary).padding(size * 0.14)
+                    )
+                } else {
+                    switch SiteIconStore.fit(image) {
+                    case .fills: logo(image).aspectRatio(contentMode: .fit)
+                    // A round badge fills its tile edge to edge; a bare mark gets breathing room.
+                    case .round: tile.overlay(logo(image).aspectRatio(contentMode: .fit).padding(size * 0.02))
+                    case .glyph: tile.overlay(logo(image).aspectRatio(contentMode: .fit).padding(size * 0.14))
+                    }
+                }
             } else {
                 Color(white: 0.55)
                     .overlay(
@@ -140,6 +178,17 @@ struct SiteIcon: View {
         .clipShape(shape)
         .accessibilityHidden(true)
     }
+
+    private func logo(_ image: NSImage) -> Image {
+        Image(nsImage: image)
+            .resizable()
+            .interpolation(.high)
+    }
+
+    /// Solid, so a logo stacked on top never lets the one beneath show through.
+    private var tile: Color {
+        colorScheme == .dark ? Color(white: 0.23) : Color(white: 0.94)
+    }
 }
 
 /// Overlapping site logos. They fan out while `spread` is on (on hover).
@@ -149,7 +198,7 @@ struct SiteIconStack: View {
     var spread = false
 
     var body: some View {
-        HStack(spacing: spread ? 3 : -size * 0.3) {
+        HStack(spacing: spread ? 3 : -size * 0.22) {
             ForEach(Array(domains.enumerated()), id: \.element) { index, domain in
                 SiteIcon(domain: domain, size: size)
                     .shadow(color: .black.opacity(0.25), radius: 1, x: 1)

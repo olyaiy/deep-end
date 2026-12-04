@@ -624,7 +624,7 @@ struct MenuContentView: View {
             .pointerStyle(.link)
             .help("Choose sites to block")
         }
-        .popover(isPresented: $blocklist.value, arrowEdge: .bottom) { BlockPickerView() }
+        .popover(isPresented: $blocklist.value, arrowEdge: .bottom) { BlockPickerView(lockedUntil: pickerLockedUntil) }
     }
 
     private var blockShortText: String {
@@ -665,8 +665,13 @@ struct MenuContentView: View {
             .help("Choose sites to block")
             .accessibilityLabel(blockedLineText)
         }
-        .popover(isPresented: $blocklist.value, arrowEdge: .bottom) { BlockPickerView() }
+        .popover(isPresented: $blocklist.value, arrowEdge: .bottom) { BlockPickerView(lockedUntil: pickerLockedUntil) }
         .transition(.opacity)
+    }
+
+    /// While a session is blocking sites, the picker is locked until it ends.
+    private var pickerLockedUntil: Date? {
+        phase == .work && blockingLive ? Date().addingTimeInterval(timer.remaining) : nil
     }
 
     private var blockedLineText: String {

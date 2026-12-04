@@ -134,6 +134,13 @@ enum DesignPreview {
         views.append(("history-dark", AnyView(HistoryView(days: sample).background(Color(white: 0.12)).environment(\.colorScheme, .dark))))
         views.append(("history-empty", AnyView(HistoryView(days: [:]))))
 
+        // Every built-in site's logo as the app draws it, plus the picker, in both looks.
+        views.append(("logos-dark", AnyView(LogoSheet().background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
+        views.append(("logos-light", AnyView(LogoSheet().background(Color(white: 0.97)))))
+        views.append(("picker-dark", AnyView(BlockPickerView().background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
+        views.append(("picker-locked", AnyView(BlockPickerView(lockedUntil: Date().addingTimeInterval(1800))
+            .background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
+
         // Last, since they change the shared music state.
         let focusing = scenarios().first { $0.0 == "work" }!.1
         let track = MusicController.Track(title: "Weightless", artist: "Marconi Union", artworkURL: nil)
@@ -142,6 +149,21 @@ enum DesignPreview {
 
         for (name, view) in views {
             if name == "music-playing" { MusicController.shared.preview(track: track, playing: true) }
+            // ImageRenderer can't draw scroll views or AppKit controls; a real hosting view can.
+            if name.hasPrefix("picker") {
+                let host = NSHostingView(rootView: view)
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                window.contentView = host
+                window.appearance = NSAppearance(named: .darkAqua)
+                host.layoutSubtreeIfNeeded()
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+                if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(name).png"))
+                }
+                continue
+            }
             let renderer = ImageRenderer(content: view.background(Color.white).environment(\.colorScheme, .light))
             renderer.scale = 2
             guard let cg = renderer.cgImage else { continue }
@@ -150,5 +172,24 @@ enum DesignPreview {
         }
         print("Snapshots written to \(dir.path)")
         exit(0)
+    }
+}
+
+/// Each category's logo stack and every site's logo, for checking them by eye.
+private struct LogoSheet: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(BlockCategory.builtIn) { category in
+                HStack(spacing: 14) {
+                    Text(category.name).font(.system(size: 11, weight: .semibold)).frame(width: 60, alignment: .leading)
+                    SiteIconStack(domains: SiteIconStore.distinct(category.domains, limit: 3), size: 18)
+                        .frame(width: 50, alignment: .leading)
+                    HStack(spacing: 6) {
+                        ForEach(category.domains, id: \.self) { SiteIcon(domain: $0, size: 18) }
+                    }
+                }
+            }
+        }
+        .padding(16)
     }
 }

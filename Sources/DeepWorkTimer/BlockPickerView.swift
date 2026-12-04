@@ -2,9 +2,17 @@ import SwiftUI
 
 /// Choose what gets blocked during focus: built-in categories (with per-site
 /// opt-outs), your own categories, and one-off sites.
+///
+/// During a session the list is locked: you can block more, but nothing can be
+/// unblocked until the session ends. That's the point of blocking.
 struct BlockPickerView: View {
+    /// When the running session ends. Set while a session is blocking sites.
+    var lockedUntil: Date?
     @ObservedObject var blocker = SiteBlocker.shared
     @StateObject private var ui = BlockPickerUI()
+
+    private var locked: Bool { lockedUntil != nil }
+    private var query: String { ui.newSite.trimmingCharacters(in: .whitespaces).lowercased() }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,64 +26,112 @@ struct BlockPickerView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
             }
+            // One field: type to find a site or category, Return to block it.
+            SiteField(placeholder: "Search or add a site", icon: "magnifyingglass", text: $ui.newSite) { blocker.add(site: $0) }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+                .disabled(!blocker.settings.enabled)
             Divider().opacity(0.5)
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionLabel("Categories")
-                    ForEach(BlockCategory.builtIn) { CategoryRow(category: $0, ui: ui) }
+                VStack(alignment: .leading, spacing: 2) {
+                    let builtIn = BlockCategory.builtIn.filter(matches)
+                    if !builtIn.isEmpty {
+                        SectionLabel("Categories").padding(.top, 4)
+                        ForEach(builtIn) { CategoryRow(category: $0, ui: ui, locked: locked, forceOpen: !query.isEmpty) }
+                    }
 
-                    SectionLabel("Your categories").padding(.top, 10)
-                    ForEach(blocker.settings.customCategories) { CategoryRow(category: $0, ui: ui) }
-                    newCategoryRow
+                    let custom = blocker.settings.customCategories.filter(matches)
+                    if query.isEmpty || !custom.isEmpty {
+                        SectionLabel("Your categories").padding(.top, 10)
+                        ForEach(custom) { CategoryRow(category: $0, ui: ui, locked: locked, forceOpen: !query.isEmpty) }
+                    }
+                    if query.isEmpty { newCategoryRow }
 
-                    SectionLabel("Your sites").padding(.top, 10)
-                    SiteField(placeholder: "Add a site, e.g. reddit.com", text: $ui.newSite) { blocker.add(site: $0) }
-                    if !blocker.settings.customSites.isEmpty {
+                    let sites = blocker.settings.customSites.filter { query.isEmpty || $0.contains(query) }
+                    if !sites.isEmpty {
+                        SectionLabel("Your sites").padding(.top, 10)
                         FlowLayout(spacing: 6) {
-                            ForEach(blocker.settings.customSites, id: \.self) { site in
-                                SiteChip(site: site, isOn: true, tint: Theme.red, onRemove: { blocker.remove(site: site) })
+                            ForEach(sites, id: \.self) { site in
+                                SiteChip(site: site, isOn: true, tint: Theme.red,
+                                         onRemove: locked ? nil : { blocker.remove(site: site) })
                             }
                         }
+                        .padding(.horizontal, 8)
                         .padding(.top, 2)
                     }
+
+                    if !query.isEmpty && builtIn.isEmpty && custom.isEmpty && sites.isEmpty {
+                        Text("Press Return to block \(query)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 10)
+                    }
                 }
-                .padding(12)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 8)
                 .disabled(!blocker.settings.enabled)
                 .opacity(blocker.settings.enabled ? 1 : 0.45)
             }
-            .frame(maxHeight: 400)
+            .frame(maxHeight: 420)
+            if locked {
+                Divider().opacity(0.5)
+                Text("You can add sites during a session. Removing them waits until it ends.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+            }
         }
-        .frame(width: 330)
+        .frame(width: 340)
         .tint(Theme.red)
         .animation(Theme.spring, value: ui.expanded)
+        .animation(Theme.spring, value: query.isEmpty)
         .animation(Theme.spring, value: blocker.settings.customCategories.count)
+    }
+
+    /// A category shows while searching if its name or one of its sites matches.
+    private func matches(_ category: BlockCategory) -> Bool {
+        query.isEmpty || category.name.lowercased().contains(query) || category.domains.contains { $0.contains(query) }
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.redGradient)
-                Image(systemName: "shield.lefthalf.filled").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            }
-            .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Block distractions").font(.system(size: 14, weight: .semibold))
-                Text(summary).font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Blocked while focusing").font(.system(size: 15, weight: .bold))
+                HStack(spacing: 4) {
+                    if locked { Image(systemName: "lock.fill").font(.system(size: 9, weight: .semibold)) }
+                    Text(summary)
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
             }
             Spacer()
-            Toggle("Block distractions", isOn: $blocker.settings.enabled)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
+            // Mid-session blocking can't be switched off, so the switch steps aside
+            // (a disabled switch reads as "off").
+            if !(locked && blocker.settings.enabled) {
+                Toggle("Block distractions", isOn: $blocker.settings.enabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
     }
 
     private var summary: String {
         guard blocker.settings.enabled else { return "Off" }
         let n = blocker.blockedSites.count
-        return n == 1 ? "1 site, during focus sessions" : "\(n) sites, during focus sessions"
+        let sites = n == 1 ? "1 site" : "\(n) sites"
+        if let lockedUntil {
+            return "Locked until \(lockedUntil.formatted(date: .omitted, time: .shortened)) · \(sites)"
+        }
+        return "\(sites), during focus sessions"
     }
 
     private var setupBanner: some View {
@@ -101,8 +157,8 @@ struct BlockPickerView: View {
     @ViewBuilder
     private var newCategoryRow: some View {
         if ui.addingCategory {
-            HStack(spacing: 8) {
-                Image(systemName: "folder.badge.plus").foregroundStyle(.secondary).frame(width: 26)
+            HStack(spacing: 12) {
+                Image(systemName: "folder.badge.plus").foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
                 TextField("Category name", text: $ui.newCategoryName)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
@@ -114,17 +170,23 @@ struct BlockPickerView: View {
                     .disabled(ui.newCategoryName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.horizontal, 8)
-            .frame(height: 36)
+            .frame(height: 40)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.fill))
         } else {
             Hoverable { hovered in
                 Button { ui.addingCategory = true } label: {
-                    Label("New category", systemImage: "plus")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(hovered ? Theme.red : .secondary)
-                        .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .contentShape(Rectangle())
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                            .frame(width: 18, height: 18)
+                            .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .bold)))
+                            .frame(width: 46, alignment: .leading)
+                        Text("New category").font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(hovered ? Theme.red : Theme.red.opacity(0.8))
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
@@ -151,56 +213,66 @@ final class BlockPickerUI: ObservableObject {
 
 // MARK: Rows
 
+/// A category: its sites' logos, name and count. Clicking the row blocks or
+/// unblocks it; the arrow opens it to show (and allow) individual sites.
 private struct CategoryRow: View {
     let category: BlockCategory
     @ObservedObject var ui: BlockPickerUI
+    var locked = false
+    /// Open while searching, so matching sites are visible.
+    var forceOpen = false
     @ObservedObject var blocker = SiteBlocker.shared
 
     private var isOn: Bool { blocker.isOn(category) }
-    private var isExpanded: Bool { ui.expanded.contains(category.id) }
-    private var tint: Color { Self.tints[category.id] ?? .gray }
-
-    static let tints: [String: Color] = [
-        "social": .blue, "video": .red, "news": .orange, "shopping": .purple,
-        "games": .green, "sports": .teal, "chat": .indigo, "mail": .cyan,
-    ]
+    private var isExpanded: Bool { forceOpen || ui.expanded.contains(category.id) }
+    private var active: Int { blocker.activeCount(in: category) }
+    private var partial: Bool { isOn && active < category.domains.count }
+    /// During a session you can block a category but not unblock it.
+    private var canToggle: Bool { !(locked && isOn) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Hoverable { hovered in
-                HStack(spacing: 10) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(tint.gradient)
-                        Image(systemName: category.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    }
-                    .frame(width: 26, height: 26)
-                    .saturation(isOn ? 1 : 0.2)
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(category.name).font(.system(size: 13, weight: .medium))
-                        Text(countText).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                HStack(spacing: 12) {
+                    logos(spread: hovered)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(category.name).font(.system(size: 13.5, weight: .medium))
+                        Text(countText)
+                            .font(.system(size: 11))
+                            .foregroundStyle(isOn ? .secondary : .tertiary)
+                            .monospacedDigit()
                     }
                     Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    CheckToggle(isOn: isOn, tint: Theme.red) { blocker.toggle(category) }
+                    Button {
+                        if ui.expanded.contains(category.id) { ui.expanded.remove(category.id) } else { ui.expanded.insert(category.id) }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(hovered || isExpanded ? .secondary : .tertiary)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .pointerStyle(.link)
+                    .help(isExpanded ? "Hide sites" : "Show sites")
+                    .accessibilityLabel(isExpanded ? "Hide \(category.name) sites" : "Show \(category.name) sites")
+                    CheckToggle(state: partial ? .partial : isOn ? .on : .off, tint: Theme.red, action: toggle)
+                        .disabled(!canToggle)
                         .accessibilityLabel("Block \(category.name)")
                 }
                 .padding(.horizontal, 8)
-                .frame(height: 40)
+                .frame(height: 42)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hovered || isExpanded ? Theme.fill : .clear))
                 .contentShape(Rectangle())
-                .pointerStyle(.link)
-                .onTapGesture {
-                    if isExpanded { ui.expanded.remove(category.id) } else { ui.expanded.insert(category.id) }
-                }
+                .pointerStyle(canToggle ? .link : nil)
+                .onTapGesture(perform: toggle)
+                .help(canToggle ? "" : "Locked until the session ends")
             }
 
             if isExpanded {
                 expandedContent
-                    .padding(.leading, 44)
+                    .padding(.leading, 66)
                     .padding(.trailing, 8)
                     .padding(.vertical, 8)
                     .transition(.opacity.combined(with: .move(edge: .top)))
@@ -208,12 +280,33 @@ private struct CategoryRow: View {
         }
     }
 
+    private func toggle() {
+        guard canToggle else { return }
+        blocker.toggle(category)
+    }
+
+    @ViewBuilder
+    private func logos(spread: Bool) -> some View {
+        let domains = SiteIconStore.distinct(category.domains, limit: 3)
+        Group {
+            if domains.isEmpty {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.tertiary)
+            } else {
+                SiteIconStack(domains: domains, size: 18, spread: spread)
+            }
+        }
+        .frame(width: 46, alignment: .leading)
+        .saturation(isOn ? 1 : 0.35)
+        .opacity(isOn ? 1 : 0.75)
+    }
+
     private var countText: String {
         let total = category.domains.count
         if total == 0 { return "No sites yet" }
-        let active = blocker.activeCount(in: category)
         if !isOn { return total == 1 ? "1 site" : "\(total) sites" }
-        return active == total ? "All \(total) blocked" : "\(active) of \(total) blocked"
+        return active == total ? "All \(total)" : "\(active) of \(total)"
     }
 
     @ViewBuilder
@@ -223,10 +316,13 @@ private struct CategoryRow: View {
                 FlowLayout(spacing: 6) {
                     ForEach(category.domains, id: \.self) { domain in
                         if category.isCustom {
-                            SiteChip(site: domain, isOn: isOn, tint: Theme.red, onRemove: { blocker.remove(site: domain, from: category.id) })
+                            SiteChip(site: domain, isOn: isOn, tint: Theme.red,
+                                     onRemove: locked ? nil : { blocker.remove(site: domain, from: category.id) })
                         } else {
-                            SiteChip(site: domain, isOn: isOn && !blocker.settings.excludedDomains.contains(domain), tint: Theme.red,
-                                     onTap: { blocker.toggle(domain: domain) })
+                            let on = isOn && !blocker.settings.excludedDomains.contains(domain)
+                            SiteChip(site: domain, isOn: on, tint: Theme.red,
+                                     // Locked: an allowed site can be blocked again, a blocked one can't be allowed.
+                                     onTap: locked && on ? nil : { blocker.toggle(domain: domain) })
                         }
                     }
                 }
@@ -236,29 +332,32 @@ private struct CategoryRow: View {
                     get: { ui.categoryInputs[category.id] ?? "" },
                     set: { ui.categoryInputs[category.id] = $0 }
                 )) { blocker.add(site: $0, to: category.id) }
-                Button(role: .destructive) { blocker.deleteCategory(category) } label: {
-                    Label("Delete category", systemImage: "trash").font(.system(size: 11.5))
+                if !locked {
+                    Button(role: .destructive) { blocker.deleteCategory(category) } label: {
+                        Label("Delete category", systemImage: "trash").font(.system(size: 11.5))
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.red)
-            } else {
+            } else if !locked {
                 Text("Click a site to allow it.").font(.system(size: 10.5)).foregroundStyle(.tertiary)
             }
         }
     }
 }
 
-/// Round checkbox: a filled red check when on.
+/// Round checkbox: a red check when on, a red dash when only some sites are.
 private struct CheckToggle: View {
-    let isOn: Bool
+    enum State { case on, partial, off }
+    let state: State
     let tint: Color
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+            Image(systemName: state == .on ? "checkmark.circle.fill" : state == .partial ? "minus.circle.fill" : "circle")
                 .font(.system(size: 18))
-                .foregroundStyle(isOn ? AnyShapeStyle(tint) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(state == .off ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
@@ -312,13 +411,16 @@ private struct SiteChip: View {
 /// A text field that adds a site on Return, and shakes off bad input.
 private struct SiteField: View {
     let placeholder: String
+    var icon = "plus.circle.fill"
     @Binding var text: String
     let onAdd: (String) -> Bool
     @StateObject private var invalid = Flag()
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "plus.circle.fill").foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.red))
+            Image(systemName: text.isEmpty ? icon : "plus.circle.fill")
+                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.red))
+                .frame(width: 14)
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
