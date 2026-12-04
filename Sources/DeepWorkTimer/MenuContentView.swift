@@ -439,119 +439,110 @@ struct MenuContentView: View {
 
     private static let goalOptions = [60, 120, 180, 240, 300, 360, 480]
 
-    /// The Today row, or the current track while you hover the music at its end.
+    /// Today, told mostly by shape: the date (click for history), a dot per
+    /// session against the goal, the time so far (click to change the goal), and
+    /// the music. Nothing is boxed; hover swaps words in place.
     private var footer: some View {
-        ZStack {
-            if musicEnabled && musicRow.value {
-                NowPlayingRow()
-                    .padding(.horizontal, 20)
-                    .transition(.opacity)
-            } else {
-                todayFooter
-                    .transition(.opacity)
-            }
+        let goal = TimeInterval(goalMinutes * 60)
+        let goalMet = timer.today.focusSeconds >= goal
+        return HStack(spacing: 12) {
+            dateButton
+            SessionDots(plan: sessionPlan, goalMet: goalMet)
+                .animation(Theme.spring, value: sessionPlan)
+            todayTime(goal: goal, goalMet: goalMet)
+            Spacer(minLength: 8)
+            if musicEnabled { MusicStrip() }
         }
-        .frame(height: 38)
-        // Leaving the footer brings the Today row back.
-        .onHover { inside in
-            if !inside && musicRow.value { withAnimation(Theme.spring) { musicRow.value = false } }
-        }
-        .onChange(of: music.isVisible) { _, visible in
-            if !visible { musicRow.value = false }
-        }
+        .padding(.leading, 20)
+        .padding(.trailing, 16)
+        .frame(height: 44)
     }
 
-    private var musicTail: some View {
-        HStack(spacing: 8) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.1))
-                .frame(width: 1, height: 14)
-            MusicTail()
-                .onHover { inside in
-                    if inside { withAnimation(Theme.spring) { musicRow.value = true } }
-                }
-        }
-    }
-
-    /// Today's focus time against your goal. Click the goal to change it.
-    private var todayFooter: some View {
-        let goal = Double(goalMinutes * 60)
-        let fraction = min(1, timer.today.focusSeconds / goal)
-        let sessions = timer.today.sessions
-        let plan = sessionPlan
-        return Hoverable { hovered in
-            HStack(spacing: 12) {
-                historyButton
-                HStack(spacing: 3) {
-                    Text(DailyStats.durationText(timer.today.focusSeconds))
-                    Menu {
-                        Section("Daily goal") {
-                            ForEach(Self.goalOptions, id: \.self) { minutes in
-                                Toggle(DailyStats.durationText(TimeInterval(minutes * 60)), isOn: Binding(
-                                    get: { goalMinutes == minutes },
-                                    set: { if $0 { goalMinutes = minutes } }
-                                ))
+    /// The date like a tear-off calendar page. Hovering turns the month into
+    /// "History ›", which is what a click opens.
+    private var dateButton: some View {
+        Hoverable { hovered in
+            let open = hovered || historyShown.value
+            Button { historyShown.value.toggle() } label: {
+                HStack(spacing: 6) {
+                    Text(Date(), format: .dateTime.day())
+                        .font(.system(size: 20, weight: .light))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(Date(), format: .dateTime.weekday(.abbreviated))
+                            .font(.system(size: 9, weight: .heavy))
+                            .textCase(.uppercase)
+                            .tracking(0.4)
+                            .foregroundStyle(Theme.red)
+                        // The month gives way to "History ›" on hover; the row eases over to fit it.
+                        Group {
+                            if open {
+                                Text("History ›")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Theme.redLight)
+                            } else {
+                                Text(Date(), format: .dateTime.month(.abbreviated))
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .textCase(.uppercase)
+                                    .tracking(0.4)
+                                    .foregroundStyle(.tertiary)
                             }
                         }
-                    } label: {
-                        Text("of \(DailyStats.durationText(goal))")
-                            .underline(hovered, color: .secondary.opacity(0.5))
-                            // Dimmer than the total so "1h 13m" reads first. (A menu's
-                            // label otherwise draws in the primary colour.)
-                            .foregroundStyle(.tertiary)
+                        .fixedSize()
+                        .transition(.opacity)
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .pointerStyle(.link)
-                    .fixedSize()
-                    .help("Set your daily goal")
                 }
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-
-                SessionBar(plan: plan, height: hovered ? 6 : 4)
-                    .animation(Theme.spring, value: plan)
-
-                if fraction >= 1 {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.green)
-                        .symbolEffect(.bounce, value: sessions)
-                }
-                Text(sessionsText(plan))
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                if musicEnabled { musicTail }
-            }
-            .padding(.horizontal, 20)
-            .frame(height: 38)
-        }
-    }
-
-    /// "Today" doubles as the way into your history.
-    private var historyButton: some View {
-        Hoverable { hovered in
-            Button { historyShown.value.toggle() } label: {
-                HStack(spacing: 4) {
-                    Text("Today").font(.system(size: 12, weight: .semibold))
-                    Image(systemName: "square.grid.3x3.fill")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(hovered || historyShown.value ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary))
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(hovered ? Theme.fill : .clear))
-                .padding(.horizontal, -6)
-                .contentShape(Capsule())
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .pointerStyle(.link)
             .help("Your focus history")
+            .accessibilityLabel("Today. Open your focus history")
         }
         .popover(isPresented: $historyShown.value, arrowEdge: .top) { HistoryView() }
+    }
+
+    /// Time so far. Hovering adds "of 4h"; clicking sets the daily goal.
+    private func todayTime(goal: TimeInterval, goalMet: Bool) -> some View {
+        Hoverable { hovered in
+            Menu {
+                Section("Daily goal") {
+                    ForEach(Self.goalOptions, id: \.self) { minutes in
+                        Toggle(DailyStats.durationText(TimeInterval(minutes * 60)), isOn: Binding(
+                            get: { goalMinutes == minutes },
+                            set: { if $0 { goalMinutes = minutes } }
+                        ))
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(DailyStats.durationText(timer.today.focusSeconds))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(goalMet ? AnyShapeStyle(Theme.green) : AnyShapeStyle(.primary))
+                    if goalMet {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.green)
+                            .symbolEffect(.bounce, value: goalMet)
+                    }
+                    if hovered {
+                        Text("of \(DailyStats.durationText(goal))")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                            .transition(.opacity)
+                    }
+                }
+                .monospacedDigit()
+                .fixedSize()
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .pointerStyle(.link)
+            .fixedSize()
+            .help("Set your daily goal")
+        }
     }
 
     private var sessionPlan: SessionPlan {
@@ -563,11 +554,6 @@ struct MenuContentView: View {
                            sessionLength: TimeInterval(workMinutes * 60), goal: TimeInterval(goalMinutes * 60))
     }
 
-    private func sessionsText(_ plan: SessionPlan) -> String {
-        let total = plan.segments.count
-        let done = plan.doneCount
-        return total == done ? (done == 1 ? "1 session" : "\(done) sessions") : "\(done) of \(total)"
-    }
 
     // MARK: Settings
 
@@ -697,7 +683,7 @@ struct MenuContentView: View {
     /// End asks first during a session, so a stray click doesn't cut it short.
     private var actions: some View {
         GlassEffectContainer(spacing: 8) {
-            HStack(spacing: phase == .work ? 6 : 8) {
+            HStack(spacing: phase == .work || breakReady ? 6 : 8) {
                 if phase == .work && confirmEnd.value {
                     GlassButton(height: 30, horizontalPadding: 14, glassID: "primary", namespace: glass,
                                 action: { confirmEnd.value = false }) {
@@ -714,9 +700,12 @@ struct MenuContentView: View {
                     // Pausing is the button you least want, so it's glass; red is for Start and Resume.
                     GlassButton(prominent: phase != .work || timer.isPaused, tint: isBreak || breakReady ? Theme.green : nil,
                                 height: 30, horizontalPadding: phase == .work ? 12 : 14, glassID: "primary", namespace: glass, action: primaryAction) {
-                        Label(primaryTitle, systemImage: primarySymbol)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .contentTransition(.symbolEffect(.replace))
+                        Group {
+                            // A waiting break shares the row with "+10 min" and Skip: no room for the cup.
+                            if breakReady { Text(primaryTitle) } else { Label(primaryTitle, systemImage: primarySymbol) }
+                        }
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .contentTransition(.symbolEffect(.replace))
                     }
                     .keyboardShortcut(editingText ? nil : phase == .idle ? .defaultAction : phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
                     .help(primaryHelp)
