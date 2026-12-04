@@ -278,7 +278,10 @@ private struct SiteChip: View {
 
     var body: some View {
         Hoverable { hovered in
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                SiteIcon(domain: site, size: 14)
+                    .saturation(isOn ? 1 : 0)
+                    .opacity(isOn ? 1 : 0.6)
                 Text(site)
                     .strikethrough(!isOn, color: .secondary)
                     .foregroundStyle(isOn ? .primary : .secondary)
@@ -294,7 +297,7 @@ private struct SiteChip: View {
                 }
             }
             .font(.system(size: 11.5))
-            .padding(.leading, 9)
+            .padding(.leading, 5)
             .padding(.trailing, onRemove == nil ? 9 : 5)
             .frame(height: 24)
             .background(Capsule().fill(isOn ? tint.opacity(hovered ? 0.18 : 0.11) : Theme.fill))

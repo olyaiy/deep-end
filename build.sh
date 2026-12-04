@@ -15,6 +15,8 @@ mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp .build/release/DeepWorkTimer "$OUT/Contents/MacOS/DeepWorkTimer"
 cp Resources/Info.plist "$OUT/Contents/Info.plist"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$OUT/Contents/Resources/AppIcon.icns"
+# Logos for the built-in blocklist sites (shown in the popover and the picker).
+cp -R Resources/SiteIcons "$OUT/Contents/Resources/SiteIcons"
 codesign --force --sign - "$OUT" >/dev/null
 
 echo "Built $OUT"

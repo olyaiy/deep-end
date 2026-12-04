@@ -261,16 +261,23 @@ struct MenuContentView: View {
 
     // MARK: Rows
 
+    private func titleText(size: CGFloat) -> some View {
+        Text(title)
+            .font(.system(size: size, weight: .bold))
+            .lineLimit(1)
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.system(size: 19, weight: .bold))
-                .lineLimit(1)
-                // Long task names shrink to fit before they're cut off.
-                .minimumScaleFactor(0.6)
-                .truncationMode(.tail)
-                .contentTransition(.opacity)
-                .help(title)
+            // Long task names step down a size, then truncate. (minimumScaleFactor
+            // shrank even short names here, because of the height it was offered.)
+            ViewThatFits(in: .horizontal) {
+                titleText(size: 21)
+                titleText(size: 17)
+                titleText(size: 15).truncationMode(.tail)
+            }
+            .contentTransition(.opacity)
+            .help(title)
             if phase == .work {
                 if confirmEnd.value {
                     Text("End this session early?")
@@ -526,7 +533,7 @@ struct MenuContentView: View {
             Button { blocklist.value.toggle() } label: {
                 HStack(spacing: 6) {
                     if blockingLive {
-                        SiteIconStack(domains: Array(blocker.blockedSites.prefix(4)), size: 15, spread: hovered || blocklist.value)
+                        SiteIconStack(domains: SiteIconStore.distinct(blocker.blockedSites, limit: 4), size: 15, spread: hovered || blocklist.value)
                     } else {
                         Image(systemName: "shield.slash")
                     }
@@ -565,7 +572,7 @@ struct MenuContentView: View {
             Button { blocklist.value.toggle() } label: {
                 HStack(spacing: 7) {
                     if blockingLive {
-                        SiteIconStack(domains: Array(blocker.blockedSites.prefix(4)), spread: hovered || blocklist.value)
+                        SiteIconStack(domains: SiteIconStore.distinct(blocker.blockedSites, limit: 4), spread: hovered || blocklist.value)
                     } else {
                         Image(systemName: "shield.slash")
                             .font(.system(size: 11, weight: .semibold))
