@@ -155,6 +155,7 @@ enum DesignPreview {
         views.append(("picker-name-edit", AnyView(MenuContentView(editingTitle: "Ph", recents: recents).environmentObject(idle)
             .background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
         views.append(("goal-hover", AnyView(MenuContentView(hoveringGoal: true).environmentObject(focusing))))
+        views.append(("goal-dot-hover", AnyView(MenuContentView(hoveringDot: 4, hoveringGoal: true).environmentObject(focusing))))
         views.append(("dot-hover-done", AnyView(MenuContentView(hoveringDot: 0).environmentObject(focusing))))
         views.append(("dot-hover-now", AnyView(MenuContentView(hoveringDot: 2).environmentObject(focusing))))
 

@@ -573,6 +573,8 @@ struct MenuContentView: View {
             // shows the goal. With nothing done yet, "0m" stays hidden until you point at the footer.
             if let i = hoveredDot.index, i < sessionPlan.segments.count {
                 dotDetail(SessionDots.describe(sessionPlan.segments[i], index: i))
+                    // Clear of the + that shows beside the last dot while the row is hovered.
+                    .padding(.leading, dotsHovered.value ? 8 : 0)
                     .transition(.opacity)
             } else if dotsHovered.value {
                 Text(goalSessions == 1 ? "Goal 1 session" : "Goal \(goalSessions) sessions")
