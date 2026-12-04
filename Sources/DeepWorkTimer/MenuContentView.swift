@@ -17,6 +17,8 @@ struct MenuContentView: View {
     @StateObject private var hoveredDot: HoveredSegment
     /// The pointer is somewhere over the footer.
     @StateObject private var footerHovered = Flag()
+    /// The pointer is on the row of dots (or its − / +).
+    @StateObject private var dotsHovered: Flag
     /// What the hovered "10 more minutes" / "Skip break" link does.
     @StateObject private var choiceHint = HintText()
     @StateObject private var timeEdit = TimeEditState()
@@ -48,7 +50,7 @@ struct MenuContentView: View {
 
     /// `musicExpanded` opens with the track row showing (for design previews).
     /// `editingTitle` opens with the name being edited and `recents` suggested (for design previews).
-    init(musicExpanded: Bool = false, hoveringDot: Int? = nil, editingTitle: String? = nil, recents: [RecentTitle] = []) {
+    init(musicExpanded: Bool = false, hoveringDot: Int? = nil, hoveringGoal: Bool = false, editingTitle: String? = nil, recents: [RecentTitle] = []) {
         let row = Flag()
         row.value = musicExpanded
         _musicRow = StateObject(wrappedValue: row)
@@ -62,6 +64,9 @@ struct MenuContentView: View {
             edit.recents = recents
         }
         _titleEdit = StateObject(wrappedValue: edit)
+        let goal = Flag()
+        goal.value = hoveringGoal
+        _dotsHovered = StateObject(wrappedValue: goal)
     }
 
     var body: some View {
@@ -563,19 +568,25 @@ struct MenuContentView: View {
         let goalMet = timer.today.focusSeconds >= goal
         return HStack(spacing: 12) {
             dateButton
-            SessionDots(plan: sessionPlan, goalMet: goalMet, hover: hoveredDot)
-                .animation(Theme.spring, value: sessionPlan)
-            // Pointing at a dot puts that session where the time is. With nothing done
-            // yet, "0m" stays hidden until you point at the footer.
+            goalDots(goalMet: goalMet)
+            // Pointing at a dot puts that session where the time is; pointing at the row
+            // shows the goal. With nothing done yet, "0m" stays hidden until you point at the footer.
             if let i = hoveredDot.index, i < sessionPlan.segments.count {
                 dotDetail(SessionDots.describe(sessionPlan.segments[i], index: i))
+                    .transition(.opacity)
+            } else if dotsHovered.value {
+                Text(goalSessions == 1 ? "Goal 1 session" : "Goal \(goalSessions) sessions")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .padding(.leading, 8)
                     .transition(.opacity)
             } else if timer.today.focusSeconds >= 60 || goalMet || footerHovered.value {
                 todayTime(goal: goal, goalMet: goalMet)
                     .transition(.opacity)
             }
             Spacer(minLength: 8)
-            if musicEnabled { MusicStrip(compact: hoveredDot.index != nil) }
+            if musicEnabled { MusicStrip(compact: hoveredDot.index != nil || dotsHovered.value) }
         }
         .padding(.leading, 20)
         .padding(.trailing, 16)
@@ -583,6 +594,64 @@ struct MenuContentView: View {
         .contentShape(Rectangle())
         .onHover { inside in withAnimation(Theme.spring) { footerHovered.value = inside } }
         .animation(Theme.spring, value: hoveredDot.index)
+    }
+
+    /// Today's goal as a number of sessions at your focus length.
+    private var goalSessions: Int { max(1, Int((Double(goalMinutes) / Double(max(1, workMinutes))).rounded())) }
+
+    private func setGoal(sessions: Int) {
+        let n = min(12, max(1, sessions))
+        goalMinutes = n * max(1, workMinutes)
+    }
+
+    /// The dots, with − and + either side while you point at them to change today's goal.
+    /// They sit in the gaps beside the row, so nothing moves when they appear.
+    private func goalDots(goalMet: Bool) -> some View {
+        SessionDots(plan: sessionPlan, goalMet: goalMet, hover: hoveredDot)
+            .animation(Theme.spring, value: sessionPlan)
+            // The hover area reaches into the gaps either side, where − and + appear,
+            // so moving onto them doesn't make them vanish. The negative padding keeps
+            // the row's layout the same size.
+            .padding(.vertical, 8)
+            .padding(.horizontal, 22)
+            .contentShape(Rectangle())
+            .overlay(alignment: .leading) {
+                if dotsHovered.value {
+                    goalButton("minus", label: "One session less", enabled: goalSessions > 1) { setGoal(sessions: goalSessions - 1) }
+                        .offset(x: 2)
+                        .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if dotsHovered.value {
+                    goalButton("plus", label: "One session more", enabled: goalSessions < 12) { setGoal(sessions: goalSessions + 1) }
+                        .offset(x: -2)
+                        .transition(.opacity)
+                }
+            }
+            .onHover { inside in withAnimation(Theme.spring) { dotsHovered.value = inside } }
+            .padding(.horizontal, -22)
+            // Room for − between the date and the first dot.
+            .padding(.leading, 8)
+    }
+
+    private func goalButton(_ symbol: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Hoverable { hovered in
+            Button(action: action) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(hovered && enabled ? .primary : .secondary)
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(hovered && enabled ? Theme.fill : .clear))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressStyle())
+            .pointerStyle(enabled ? .link : nil)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.35)
+            .help(label)
+            .accessibilityLabel(label)
+        }
     }
 
     private func dotDetail(_ info: (name: String, detail: String)) -> some View {
