@@ -39,6 +39,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.Key.wallpaperPath) private var wallpaperPath = ""
     @AppStorage(Prefs.Key.playSound) private var playSound = true
     @AppStorage(Prefs.Key.showTimeInMenuBar) private var showTimeInMenuBar = true
+    @AppStorage(Prefs.Key.lockBlocklist) private var lockBlocklist = false
 
     @StateObject private var state = SettingsState()
     @ObservedObject private var focus = FocusController.shared
@@ -138,6 +139,8 @@ struct SettingsView: View {
             Section("General") {
                 Toggle("Play a sound when a session or break ends", isOn: $playSound)
                 Toggle("Show time in menu bar", isOn: $showTimeInMenuBar)
+                Toggle("Lock blocked sites during a session", isOn: $lockBlocklist)
+                    .help("You can still block more; unblocking waits until the session ends.")
                 Toggle("Open at login", isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
             }
 

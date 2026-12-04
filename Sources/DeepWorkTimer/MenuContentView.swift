@@ -18,6 +18,7 @@ struct MenuContentView: View {
     @StateObject private var confirmEnd = Flag()
     /// What "+N min" adds. Picking another amount from its menu changes the button.
     @AppStorage("addMinutes") private var addMinutes = 10
+    @AppStorage(Prefs.Key.lockBlocklist) private var lockBlocklist = false
     /// The Today row is showing the current track instead (while you hover the music).
     @StateObject private var musicRow: Flag
     @ObservedObject private var music = MusicController.shared
@@ -669,9 +670,9 @@ struct MenuContentView: View {
         .transition(.opacity)
     }
 
-    /// While a session is blocking sites, the picker is locked until it ends.
+    /// With "Lock blocked sites" on, the picker is locked until the running session ends.
     private var pickerLockedUntil: Date? {
-        phase == .work && blockingLive ? Date().addingTimeInterval(timer.remaining) : nil
+        lockBlocklist && phase == .work && blockingLive ? Date().addingTimeInterval(timer.remaining) : nil
     }
 
     private var blockedLineText: String {

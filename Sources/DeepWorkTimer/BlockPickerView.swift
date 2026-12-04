@@ -27,13 +27,14 @@ struct BlockPickerView: View {
                     .padding(.bottom, 8)
             }
             // One field: type to find a site or category, Return to block it.
-            SiteField(placeholder: "Search or add a site", icon: "magnifyingglass", text: $ui.newSite) { blocker.add(site: $0) }
+            SiteField(placeholder: "Add a site, or search", icon: "magnifyingglass", text: $ui.newSite) { blocker.add(site: $0) }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
                 .disabled(!blocker.settings.enabled)
             Divider().opacity(0.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    if let newDomain { addRow(newDomain) }
                     let builtIn = BlockCategory.builtIn.filter(matches)
                     if !builtIn.isEmpty {
                         SectionLabel("Categories").padding(.top, 4)
@@ -60,8 +61,8 @@ struct BlockPickerView: View {
                         .padding(.top, 2)
                     }
 
-                    if !query.isEmpty && builtIn.isEmpty && custom.isEmpty && sites.isEmpty {
-                        Text("Press Return to block \(query)")
+                    if !query.isEmpty && builtIn.isEmpty && custom.isEmpty && sites.isEmpty && newDomain == nil {
+                        Text("No matches. Type a full address like example.com to block it.")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
@@ -90,6 +91,40 @@ struct BlockPickerView: View {
         .animation(Theme.spring, value: ui.expanded)
         .animation(Theme.spring, value: query.isEmpty)
         .animation(Theme.spring, value: blocker.settings.customCategories.count)
+    }
+
+    /// What typing would add: a valid address that isn't already blocked.
+    private var newDomain: String? {
+        guard let domain = SiteBlocker.normalize(ui.newSite), !blocker.blockedSites.contains(domain) else { return nil }
+        return domain
+    }
+
+    /// "Block example.com": the visible way to add what you typed (Return does the same).
+    private func addRow(_ domain: String) -> some View {
+        Hoverable { hovered in
+            Button {
+                if blocker.add(site: domain) { ui.newSite = "" }
+            } label: {
+                HStack(spacing: 12) {
+                    SiteIcon(domain: domain, size: 18).frame(width: 46, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Block \(domain)").font(.system(size: 13.5, weight: .medium)).lineLimit(1)
+                        Text("Added to your sites").font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Text("↩").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "plus.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.red)
+                        .frame(width: 26, height: 26)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 42)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.red.opacity(hovered ? 0.16 : 0.1)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+        }
+        .padding(.bottom, 6)
     }
 
     /// A category shows while searching if its name or one of its sites matches.
@@ -233,16 +268,29 @@ private struct CategoryRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Hoverable { hovered in
+                // Three separate click targets, none nested: the name area and the
+                // tick both block/unblock, the arrow opens the category.
                 HStack(spacing: 12) {
-                    logos(spread: hovered)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(category.name).font(.system(size: 13.5, weight: .medium))
-                        Text(countText)
-                            .font(.system(size: 11))
-                            .foregroundStyle(isOn ? .secondary : .tertiary)
-                            .monospacedDigit()
+                    Button(action: toggle) {
+                        HStack(spacing: 12) {
+                            logos(spread: hovered)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(category.name).font(.system(size: 13.5, weight: .medium))
+                                Text(lockNudge.value ? "Locked until the session ends" : countText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(lockNudge.value ? AnyShapeStyle(Theme.red) : isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                                    .monospacedDigit()
+                                    .contentTransition(.opacity)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    Spacer()
+                    .buttonStyle(.plain)
+                    .pointerStyle(.link)
+                    .accessibilityLabel(isOn ? "Unblock \(category.name)" : "Block \(category.name)")
+
                     Button {
                         if ui.expanded.contains(category.id) { ui.expanded.remove(category.id) } else { ui.expanded.insert(category.id) }
                     } label: {
@@ -257,17 +305,15 @@ private struct CategoryRow: View {
                     .pointerStyle(.link)
                     .help(isExpanded ? "Hide sites" : "Show sites")
                     .accessibilityLabel(isExpanded ? "Hide \(category.name) sites" : "Show \(category.name) sites")
-                    CheckToggle(state: partial ? .partial : isOn ? .on : .off, tint: Theme.red, action: toggle)
-                        .disabled(!canToggle)
-                        .accessibilityLabel("Block \(category.name)")
+
+                    CheckToggle(state: !canToggle ? .locked : partial ? .partial : isOn ? .on : .off, tint: Theme.red, action: toggle)
+                        .help(canToggle ? "" : "Locked until the session ends")
+                        .accessibilityLabel(isOn ? "Unblock \(category.name)" : "Block \(category.name)")
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 42)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hovered || isExpanded ? Theme.fill : .clear))
-                .contentShape(Rectangle())
-                .pointerStyle(canToggle ? .link : nil)
-                .onTapGesture(perform: toggle)
-                .help(canToggle ? "" : "Locked until the session ends")
+                .animation(Theme.spring, value: lockNudge.value)
             }
 
             if isExpanded {
@@ -280,8 +326,16 @@ private struct CategoryRow: View {
         }
     }
 
+    /// Briefly says why a click did nothing, instead of silently ignoring it.
+    @StateObject private var lockNudge = Flag()
+
     private func toggle() {
-        guard canToggle else { return }
+        guard canToggle else {
+            lockNudge.value = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { lockNudge.value = false }
+            NSSound.beep()
+            return
+        }
         blocker.toggle(category)
     }
 
@@ -348,22 +402,31 @@ private struct CategoryRow: View {
 
 /// Round checkbox: a red check when on, a red dash when only some sites are.
 private struct CheckToggle: View {
-    enum State { case on, partial, off }
+    enum State { case on, partial, off, locked }
     let state: State
     let tint: Color
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: state == .on ? "checkmark.circle.fill" : state == .partial ? "minus.circle.fill" : "circle")
+            Image(systemName: symbol)
                 .font(.system(size: 18))
-                .foregroundStyle(state == .off ? AnyShapeStyle(.tertiary) : AnyShapeStyle(tint))
+                .foregroundStyle(state == .off ? AnyShapeStyle(.tertiary) : state == .locked ? AnyShapeStyle(tint.opacity(0.75)) : AnyShapeStyle(tint))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .pointerStyle(.link)
+        .pointerStyle(state == .locked ? nil : .link)
+    }
+
+    private var symbol: String {
+        switch state {
+        case .on: "checkmark.circle.fill"
+        case .partial: "minus.circle.fill"
+        case .off: "circle"
+        case .locked: "lock.circle.fill"
+        }
     }
 }
 

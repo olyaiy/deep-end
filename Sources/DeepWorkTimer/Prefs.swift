@@ -20,6 +20,8 @@ enum Prefs {
         static let playSound = "playSound"
         static let showTimeInMenuBar = "showTimeInMenuBar"
         static let appearance = "appearance"
+        /// During a session, sites can be added to the blocklist but not removed.
+        static let lockBlocklist = "lockBlocklist"
     }
 
     /// Longest session the dial can be dragged to.
@@ -44,6 +46,7 @@ enum Prefs {
             Key.playSound: true,
             Key.showTimeInMenuBar: true,
             Key.appearance: Appearance.light.rawValue,
+            Key.lockBlocklist: false,
         ])
     }
 
