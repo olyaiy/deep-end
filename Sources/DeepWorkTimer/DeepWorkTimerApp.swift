@@ -57,11 +57,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             SessionEffects.shared.watchSettings()
 
+            // Let AI agents drive the app over MCP (see AgentControl.swift).
+            AgentPaths.refreshCommandLink()
+            AgentControlServer.shared.start()
+
             // Opening the app yourself shows its window, so it's clear where it
             // went. Not at login, not when restarted for an update, and not when
             // a deepwork:// link opened it.
             let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
-            if isDefault, !launchedAtLogin, !CommandLine.arguments.contains(Relaunch.argument) {
+            // Nor when an agent started it in the background (--from-agent).
+            if isDefault, !launchedAtLogin, !CommandLine.arguments.contains(Relaunch.argument),
+               !CommandLine.arguments.contains("--from-agent") {
                 // Once the status item has a place in the menu bar to sit under.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak menuBar] in menuBar?.show() }
             }
