@@ -136,6 +136,8 @@ struct SettingsView: View {
                 Text(musicFooter).foregroundStyle(.secondary)
             }
 
+            AgentsSection()
+
             Section("General") {
                 Toggle("Play a sound when a session or break ends", isOn: $playSound)
                 Toggle("Show time in menu bar", isOn: $showTimeInMenuBar)
@@ -145,7 +147,7 @@ struct SettingsView: View {
             }
 
             Section {
-                LabeledContent("Control from anywhere") {
+                LabeledContent("Links and shortcuts") {
                     Text("deepwork://start · pause · stop")
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
