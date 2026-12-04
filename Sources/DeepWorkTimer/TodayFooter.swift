@@ -6,6 +6,8 @@ import SwiftUI
 struct SessionDots: View {
     let plan: SessionPlan
     var goalMet = false
+    /// Which dot the pointer is on; the footer shows its details in place of the time.
+    @ObservedObject var hover: HoveredSegment
     /// More than this and the rest collapse into "+N".
     private let maxDots = 8
     private let size: CGFloat = 10
@@ -17,7 +19,17 @@ struct SessionDots: View {
             ForEach(segments.indices, id: \.self) { i in
                 dot(segments[i])
                     .frame(width: size, height: size)
-                    .help(tooltip(segments[i], index: i))
+                    .scaleEffect(hover.index == i ? 1.35 : 1)
+                    .opacity(hover.index == nil || hover.index == i ? 1 : 0.55)
+                    // A bigger target than the 10pt dot, so it's easy to land on.
+                    .padding(3)
+                    .contentShape(Rectangle())
+                    .padding(-3)
+                    .onHover { inside in
+                        withAnimation(Theme.spring) {
+                            if inside { hover.index = i } else if hover.index == i { hover.index = nil }
+                        }
+                    }
             }
             if hidden > 0 {
                 Text("+\(hidden)")
@@ -38,6 +50,23 @@ struct SessionDots: View {
             PieDot(progress: progress, color: Theme.red)
         case .next, .planned:
             Circle().strokeBorder(Color.secondary.opacity(0.45), lineWidth: 1.5)
+        }
+    }
+
+    /// What a dot stands for, as (name, detail): "Reading", "50m".
+    static func describe(_ segment: SessionPlan.Segment, index: Int) -> (name: String, detail: String) {
+        let name = segment.title.trimmingCharacters(in: .whitespaces)
+        switch segment.kind {
+        case .done(let completed):
+            return (name.isEmpty ? "Session \(index + 1)" : name,
+                    DailyStats.durationText(segment.seconds) + (completed ? "" : " · ended early"))
+        case .current(let progress):
+            return (name.isEmpty ? "Now" : name,
+                    "\(DailyStats.durationText(segment.seconds * progress)) of \(DailyStats.durationText(segment.seconds))")
+        case .next:
+            return ("Up next", DailyStats.durationText(segment.seconds))
+        case .planned:
+            return ("Later", DailyStats.durationText(segment.seconds))
         }
     }
 
@@ -92,6 +121,8 @@ private struct PieSlice: Shape {
 /// The track and its art, no card around it. Hovering swaps the moving
 /// waveform for ⏮ ⏯ ⏭; with nothing to show it offers to play.
 struct MusicStrip: View {
+    /// Just the art and waveform, leaving room for a hovered session's details.
+    var compact = false
     @ObservedObject private var music = MusicController.shared
     @AppStorage(Prefs.Key.focusPlaylist) private var playlist = ""
 
@@ -99,6 +130,7 @@ struct MusicStrip: View {
         Hoverable { hovered in
             HStack(spacing: 8) {
                 if let track = music.track {
+                    if !compact {
                     VStack(alignment: .trailing, spacing: 0) {
                         Text(track.title)
                             .font(.system(size: 11.5, weight: .semibold))
@@ -110,8 +142,12 @@ struct MusicStrip: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: 110, alignment: .trailing)
+                    .transition(.opacity)
+                    }
                     artwork(track)
                     controls(expanded: hovered)
+                } else if compact {
+                    controls(expanded: false)
                 } else {
                     Button { music.playPause() } label: {
                         HStack(spacing: 6) {
@@ -129,6 +165,7 @@ struct MusicStrip: View {
                 }
             }
             .animation(Theme.spring, value: hovered)
+            .animation(Theme.spring, value: compact)
             .animation(Theme.spring, value: music.track)
         }
     }

@@ -148,6 +148,8 @@ enum DesignPreview {
         let track = MusicController.Track(title: "Weightless", artist: "Marconi Union", artworkURL: nil)
         views.append(("music-playing", AnyView(MenuContentView().environmentObject(focusing))))
         views.append(("music-hover", AnyView(MenuContentView(musicExpanded: true).environmentObject(focusing))))
+        views.append(("dot-hover-done", AnyView(MenuContentView(hoveringDot: 0).environmentObject(focusing))))
+        views.append(("dot-hover-now", AnyView(MenuContentView(hoveringDot: 2).environmentObject(focusing))))
 
         for (name, view) in views {
             if name == "music-playing" { MusicController.shared.preview(track: track, playing: true) }

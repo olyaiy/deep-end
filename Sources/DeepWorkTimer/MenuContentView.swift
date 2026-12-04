@@ -13,6 +13,10 @@ struct MenuContentView: View {
     @StateObject private var blocklist = Flag()
     @StateObject private var quickSettings = Flag()
     @StateObject private var historyShown = Flag()
+    /// The session dot under the pointer, if any.
+    @StateObject private var hoveredDot: HoveredSegment
+    /// The pointer is somewhere over the footer.
+    @StateObject private var footerHovered = Flag()
     @StateObject private var timeEdit = TimeEditState()
     /// "End" was clicked: the buttons ask to confirm before the session is cut short.
     @StateObject private var confirmEnd = Flag()
@@ -41,10 +45,13 @@ struct MenuContentView: View {
     private static let dialMinutes = Double(Prefs.maxWorkMinutes)
 
     /// `musicExpanded` opens with the track row showing (for design previews).
-    init(musicExpanded: Bool = false) {
+    init(musicExpanded: Bool = false, hoveringDot: Int? = nil) {
         let row = Flag()
         row.value = musicExpanded
         _musicRow = StateObject(wrappedValue: row)
+        let dot = HoveredSegment()
+        dot.index = hoveringDot
+        _hoveredDot = StateObject(wrappedValue: dot)
     }
 
     var body: some View {
@@ -447,15 +454,44 @@ struct MenuContentView: View {
         let goalMet = timer.today.focusSeconds >= goal
         return HStack(spacing: 12) {
             dateButton
-            SessionDots(plan: sessionPlan, goalMet: goalMet)
+            SessionDots(plan: sessionPlan, goalMet: goalMet, hover: hoveredDot)
                 .animation(Theme.spring, value: sessionPlan)
-            todayTime(goal: goal, goalMet: goalMet)
+            // Pointing at a dot puts that session where the time is. With nothing done
+            // yet, "0m" stays hidden until you point at the footer.
+            if let i = hoveredDot.index, i < sessionPlan.segments.count {
+                dotDetail(SessionDots.describe(sessionPlan.segments[i], index: i))
+                    .transition(.opacity)
+            } else if timer.today.focusSeconds >= 60 || goalMet || footerHovered.value {
+                todayTime(goal: goal, goalMet: goalMet)
+                    .transition(.opacity)
+            }
             Spacer(minLength: 8)
-            if musicEnabled { MusicStrip() }
+            if musicEnabled { MusicStrip(compact: hoveredDot.index != nil) }
         }
         .padding(.leading, 20)
         .padding(.trailing, 16)
         .frame(height: 44)
+        .contentShape(Rectangle())
+        .onHover { inside in withAnimation(Theme.spring) { footerHovered.value = inside } }
+        .animation(Theme.spring, value: hoveredDot.index)
+    }
+
+    private func dotDetail(_ info: (name: String, detail: String)) -> some View {
+        HStack(spacing: 5) {
+            Text(info.name)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(.primary)
+                .truncationMode(.tail)
+            // The length always shows; a long name gives way first.
+            Text(info.detail)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .frame(maxWidth: 200, alignment: .leading)
     }
 
     /// The date like a tear-off calendar page. Hovering turns the month into
