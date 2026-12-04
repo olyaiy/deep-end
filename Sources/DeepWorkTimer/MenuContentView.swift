@@ -43,7 +43,7 @@ struct MenuContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 20) {
+            HStack(spacing: 18) {
                 dial
                     .frame(width: Self.dialSize, height: Self.dialSize)
                 VStack(alignment: .leading, spacing: phase == .work ? 16 : 12) {
@@ -53,7 +53,8 @@ struct MenuContentView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, 20)
+            .padding(.trailing, 14)
             .padding(.top, 20)
             .padding(.bottom, 16)
             Divider().opacity(0.6)
@@ -539,7 +540,7 @@ struct MenuContentView: View {
                     }
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(hovered ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 4)
                     .frame(height: 26)
                     .background(Capsule().fill(hovered ? Theme.fill : .clear))
                     .contentShape(Capsule())
@@ -615,7 +616,7 @@ struct MenuContentView: View {
     /// End asks first during a session, so a stray click doesn't cut it short.
     private var actions: some View {
         GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
+            HStack(spacing: phase == .work ? 6 : 8) {
                 if phase == .work && confirmEnd.value {
                     GlassButton(height: 30, horizontalPadding: 14, glassID: "primary", namespace: glass,
                                 action: { confirmEnd.value = false }) {
@@ -631,7 +632,7 @@ struct MenuContentView: View {
                 } else {
                     // Pausing is the button you least want, so it's glass; red is for Start and Resume.
                     GlassButton(prominent: phase != .work || timer.isPaused, tint: isBreak || breakReady ? Theme.green : nil,
-                                height: 30, horizontalPadding: 14, glassID: "primary", namespace: glass, action: primaryAction) {
+                                height: 30, horizontalPadding: phase == .work ? 12 : 14, glassID: "primary", namespace: glass, action: primaryAction) {
                         Label(primaryTitle, systemImage: primarySymbol)
                             .font(.system(size: 12.5, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
@@ -639,7 +640,8 @@ struct MenuContentView: View {
                     .keyboardShortcut(timeEdit.editing ? nil : phase == .idle ? .defaultAction : phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
                     .help(primaryHelp)
 
-                    if phase == .work || timer.canContinueSession {
+                    // Paused, it's just Resume and End: adding time can wait until you're back.
+                    if (phase == .work && !timer.isPaused) || timer.canContinueSession {
                         addTimeButton.transition(.opacity)
                     }
 
@@ -654,7 +656,6 @@ struct MenuContentView: View {
                     textButton("Skip", help: "Skip the break and get ready for the next session") { timer.skipBreak() }
                 } else if phase == .idle {
                     blockButton
-                        .padding(.leading, 2)
                         .transition(.opacity)
                 }
             }
@@ -693,8 +694,8 @@ struct MenuContentView: View {
         HStack(spacing: 0) {
             Button { addTime(addMinutes) } label: {
                 Text("+\(addMinutes) min")
-                    .padding(.leading, 12)
-                    .padding(.trailing, 7)
+                    .padding(.leading, 11)
+                    .padding(.trailing, 6)
                     .frame(height: 30)
                     .contentShape(Rectangle())
             }
@@ -723,7 +724,7 @@ struct MenuContentView: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8.5, weight: .bold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 30)
+                    .frame(width: 21, height: 30)
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
@@ -753,7 +754,7 @@ struct MenuContentView: View {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(hovered ? .primary : .secondary)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 3)
                     .frame(height: 30)
                     .contentShape(Rectangle())
             }

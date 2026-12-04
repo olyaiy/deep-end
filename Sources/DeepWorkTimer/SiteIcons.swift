@@ -80,7 +80,7 @@ struct SiteIconStack: View {
         } else {
             // Until the logo arrives (or if it never does): its first letter.
             Circle()
-                .fill(Color.secondary.opacity(0.35))
+                .fill(Color(white: 0.55))
                 .overlay(
                     Text(domain.prefix(1).uppercased())
                         .font(.system(size: size * 0.5, weight: .bold))
