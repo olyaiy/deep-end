@@ -22,6 +22,11 @@ struct MenuContentView: View {
     @StateObject private var musicRow: Flag
     @ObservedObject private var music = MusicController.shared
     @FocusState private var timeFieldFocused: Bool
+    /// Renaming the running session.
+    @StateObject private var titleEdit = TimeEditState()
+    @FocusState private var titleFieldFocused: Bool
+    /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
+    private var editingText: Bool { timeEdit.editing || titleEdit.editing }
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var glass
 
@@ -105,7 +110,7 @@ struct MenuContentView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onChange(of: phase) { timeEdit.editing = false }
+        .onChange(of: phase) { timeEdit.editing = false; titleEdit.editing = false }
     }
 
     private var timeEditable: Bool { (phase == .idle && !breakReady) || phase == .work }
@@ -267,17 +272,80 @@ struct MenuContentView: View {
             .lineLimit(1)
     }
 
+    /// The session name. Mid-session, hovering shows it can be renamed and a click edits it.
+    private var titleLabel: some View {
+        Hoverable { hovered in
+            let editable = phase == .work
+            let highlight = hovered && editable
+            HStack(spacing: 6) {
+                // Long task names step down a size, then truncate. (minimumScaleFactor
+                // shrank even short names here, because of the height it was offered.)
+                ViewThatFits(in: .horizontal) {
+                    titleText(size: 21)
+                    titleText(size: 17)
+                    titleText(size: 15).truncationMode(.tail)
+                }
+                .contentTransition(.opacity)
+                if highlight {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(highlight ? Theme.fill : .clear)
+            )
+            .padding(.horizontal, -6)
+            .contentShape(Rectangle())
+            .pointerStyle(editable ? .horizontalText : nil)
+            .onTapGesture { if editable { beginTitleEdit() } }
+            .help(editable ? "Click to rename this session" : title)
+        }
+    }
+
+    private var titleField: some View {
+        TextField("What are you working on?", text: $titleEdit.draft)
+            .textFieldStyle(.plain)
+            .font(.system(size: 17, weight: .bold))
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Theme.fill)
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(accent.opacity(0.6), lineWidth: 1.5))
+            )
+            .padding(.horizontal, -6)
+            .focused($titleFieldFocused)
+            .onSubmit(commitTitleEdit)
+            .onExitCommand { titleEdit.editing = false }
+            .onChange(of: titleFieldFocused) { _, focused in
+                if !focused && titleEdit.editing { commitTitleEdit() }
+            }
+    }
+
+    private func beginTitleEdit() {
+        titleEdit.draft = timer.intention
+        titleEdit.editing = true
+        DispatchQueue.main.async { titleFieldFocused = true }
+    }
+
+    private func commitTitleEdit() {
+        defer { titleEdit.editing = false }
+        timer.intention = titleEdit.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            // Long task names step down a size, then truncate. (minimumScaleFactor
-            // shrank even short names here, because of the height it was offered.)
-            ViewThatFits(in: .horizontal) {
-                titleText(size: 21)
-                titleText(size: 17)
-                titleText(size: 15).truncationMode(.tail)
+            if phase == .work && titleEdit.editing {
+                titleField
+            } else {
+                titleLabel
             }
-            .contentTransition(.opacity)
-            .help(title)
             if phase == .work {
                 if confirmEnd.value {
                     Text("End this session early?")
@@ -644,7 +712,7 @@ struct MenuContentView: View {
                             .font(.system(size: 12.5, weight: .semibold))
                             .contentTransition(.symbolEffect(.replace))
                     }
-                    .keyboardShortcut(timeEdit.editing ? nil : phase == .idle ? .defaultAction : phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
+                    .keyboardShortcut(editingText ? nil : phase == .idle ? .defaultAction : phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
                     .help(primaryHelp)
 
                     // Paused, it's just Resume and End: adding time can wait until you're back.
@@ -793,7 +861,7 @@ struct MenuContentView: View {
         ZStack {
             Button("") { SettingsWindow.show() }.keyboardShortcut(",", modifiers: .command)
             Button("") { NSApp.terminate(nil) }.keyboardShortcut("q", modifiers: .command)
-            if phase != .idle && !timeEdit.editing {
+            if phase != .idle && !editingText {
                 // Not while idle: these would swallow keystrokes in the task field.
                 Button("") { timer.adjust(minutes: -5) }.keyboardShortcut("-", modifiers: [])
                 Button("") { timer.adjust(minutes: 5) }.keyboardShortcut("=", modifiers: [])

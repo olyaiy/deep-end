@@ -38,6 +38,11 @@ extension BlockCategory {
               domains: ["espn.com", "theathletic.com", "nba.com", "nhl.com", "sportsnet.ca", "tsn.ca"]),
         .init(id: "chat", name: "Chat", symbol: "message.fill",
               domains: ["discord.com", "web.whatsapp.com", "messenger.com", "web.telegram.org"]),
+        // Web mail only: /etc/hosts can't touch the Mail app, and blocking all of
+        // icloud.com would break iCloud, so iCloud Mail isn't here.
+        .init(id: "mail", name: "Mail", symbol: "envelope.fill",
+              domains: ["mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com",
+                        "mail.yahoo.com", "mail.proton.me", "app.fastmail.com", "app.hey.com"]),
     ]
 }
 

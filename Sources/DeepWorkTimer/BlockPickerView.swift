@@ -162,7 +162,7 @@ private struct CategoryRow: View {
 
     static let tints: [String: Color] = [
         "social": .blue, "video": .red, "news": .orange, "shopping": .purple,
-        "games": .green, "sports": .teal, "chat": .indigo,
+        "games": .green, "sports": .teal, "chat": .indigo, "mail": .cyan,
     ]
 
     var body: some View {

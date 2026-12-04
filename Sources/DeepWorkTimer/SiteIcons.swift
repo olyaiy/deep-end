@@ -127,7 +127,6 @@ struct SiteIcon: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .background(Color.white)
             } else {
                 Color(white: 0.55)
                     .overlay(
@@ -139,7 +138,6 @@ struct SiteIcon: View {
         }
         .frame(width: size, height: size)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
 }
