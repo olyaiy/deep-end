@@ -9,6 +9,8 @@ struct TimerRing: View {
     var onDrag: ((Double) -> Void)?
     /// Distance before a drag registers. Keeps a stray click from changing a running timer.
     var dragThreshold: CGFloat = 0
+    /// Show the knob only while the pointer is over the dial (a running timer).
+    var knobOnHover = false
 
     var body: some View {
         Hoverable { hovered in
@@ -37,6 +39,7 @@ struct TimerRing: View {
                             .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
                             .offset(y: -(radius - 9))
                             .rotationEffect(.degrees(f * 360))
+                            .opacity(knobOnHover && !hovered ? 0 : 1)
                     }
                 }
                 .frame(width: size, height: size)

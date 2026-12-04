@@ -14,6 +14,10 @@ struct MenuContentView: View {
     @StateObject private var quickSettings = Flag()
     @StateObject private var historyShown = Flag()
     @StateObject private var timeEdit = TimeEditState()
+    /// "End" was clicked: the buttons ask to confirm before the session is cut short.
+    @StateObject private var confirmEnd = Flag()
+    /// What "+N min" adds. Picking another amount from its menu changes the button.
+    @AppStorage("addMinutes") private var addMinutes = 10
     /// The Today row is showing the current track instead (while you hover the music).
     @StateObject private var musicRow: Flag
     @ObservedObject private var music = MusicController.shared
@@ -42,7 +46,7 @@ struct MenuContentView: View {
             HStack(spacing: 20) {
                 dial
                     .frame(width: Self.dialSize, height: Self.dialSize)
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: phase == .work ? 16 : 12) {
                     titleBlock
                     middleRow
                     actions
@@ -55,7 +59,7 @@ struct MenuContentView: View {
             Divider().opacity(0.6)
             footer
         }
-        .frame(width: 400)
+        .frame(width: 420)
         // The menu bar window is translucent; in light mode a dark wallpaper (like
         // the focus one) shows through as murky grey. A mostly-white layer keeps
         // contrast crisp while letting a hint of the desktop through.
@@ -64,6 +68,8 @@ struct MenuContentView: View {
         .tint(Theme.red)
         .animation(Theme.morph, value: phase)
         .animation(Theme.morph, value: timer.isPaused)
+        .animation(Theme.morph, value: confirmEnd.value)
+        .onChange(of: phase) { confirmEnd.value = false }
         .background { hiddenShortcuts }
         .contextMenu {
             Button("Settings…") { SettingsWindow.show() }
@@ -76,7 +82,9 @@ struct MenuContentView: View {
 
     private var dial: some View {
         ZStack {
-            TimerRing(fraction: dialFraction, tint: accent, onDrag: dialDrag, dragThreshold: phase == .idle ? 0 : 4)
+            // While running, the knob only shows on hover so the dial doesn't look like a slider.
+            TimerRing(fraction: dialFraction, tint: accent, onDrag: dialDrag, dragThreshold: phase == .idle ? 0 : 4,
+                      knobOnHover: phase == .work)
                 .opacity(timer.isPaused ? 0.5 : 1)
                 .animation(.interactiveSpring, value: workMinutes)
 
@@ -87,10 +95,12 @@ struct MenuContentView: View {
                     timeLabel
                 }
                 Text(timeEdit.editing ? "Minutes · ↩" : dialCaption)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .textCase(.uppercase)
-                    .tracking(0.8)
+                    .tracking(0.3)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: dialCaption)
                     .allowsHitTesting(false)
             }
         }
@@ -212,11 +222,15 @@ struct MenuContentView: View {
         return phase == .idle ? TimerModel.format(TimeInterval(workMinutes * 60)) : timer.displayTime
     }
 
+    /// Under the time: when it ends. Before a session, when it would end if you started now.
     private var dialCaption: String {
         switch phase {
-        case .idle: breakReady ? "Break" : "Minutes"
-        case .work: timer.isPaused ? "Paused" : "Remaining"
-        case .shortBreak, .longBreak: timer.isPaused ? "Paused" : "Break"
+        case .idle:
+            if breakReady { return "Break" }
+            let end = Date().addingTimeInterval(TimeInterval(workMinutes * 60))
+            return "Ends at \(end.formatted(date: .omitted, time: .shortened))"
+        case .work: return timer.isPaused ? "Paused" : "Ends at \(endTime)"
+        case .shortBreak, .longBreak: return timer.isPaused ? "Paused" : "Back at \(endTime)"
         }
     }
 
@@ -256,7 +270,17 @@ struct MenuContentView: View {
                 .truncationMode(.tail)
                 .contentTransition(.opacity)
                 .help(title)
-            if let subtitle {
+            if phase == .work {
+                if confirmEnd.value {
+                    Text("End this session early?")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .frame(height: 22)
+                        .transition(.opacity)
+                } else {
+                    blockedLine
+                }
+            } else if let subtitle {
                 Text(subtitle)
                     .font(.system(size: 12))
                     .monospacedDigit()
@@ -276,12 +300,12 @@ struct MenuContentView: View {
         }
     }
 
-    /// Today's total lives in the footer, so this only says what's next.
+    /// Today's total lives in the footer and the end time in the dial, so this is
+    /// only for the moment a session finishes. (A running session shows `blockedLine`.)
     private var subtitle: String? {
         switch phase {
         case .idle: breakReady ? "Session done. Nice work." : nil
-        case .work: timer.isPaused ? "Paused" : "Ends \(endTime)"
-        case .shortBreak, .longBreak: timer.isPaused ? "Break paused" : "Back at \(endTime)"
+        case .work, .shortBreak, .longBreak: nil
         }
     }
 
@@ -304,7 +328,8 @@ struct MenuContentView: View {
                 .frame(height: 32)
                 .background(Capsule().fill(Theme.fill))
         case .work:
-            blockPill
+            // What's blocked sits under the title now; the buttons move up.
+            EmptyView()
         case .shortBreak, .longBreak:
             statusPill(symbol: "cup.and.saucer.fill", text: breakTip, trailing: nil)
         }
@@ -378,7 +403,7 @@ struct MenuContentView: View {
         let sessions = timer.today.sessions
         let plan = sessionPlan
         return Hoverable { hovered in
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 historyButton
                 HStack(spacing: 3) {
                     Text(DailyStats.durationText(timer.today.focusSeconds))
@@ -394,8 +419,9 @@ struct MenuContentView: View {
                     } label: {
                         Text("of \(DailyStats.durationText(goal))")
                             .underline(hovered, color: .secondary.opacity(0.5))
-                            // A menu's label otherwise draws in the primary colour.
-                            .foregroundStyle(.secondary)
+                            // Dimmer than the total so "1h 13m" reads first. (A menu's
+                            // label otherwise draws in the primary colour.)
+                            .foregroundStyle(.tertiary)
                     }
                     .menuStyle(.button)
                     .buttonStyle(.plain)
@@ -497,7 +523,14 @@ struct MenuContentView: View {
     private var blockButton: some View {
         Hoverable { hovered in
             Button { blocklist.value.toggle() } label: {
-                Label(blockShortText, systemImage: blockingLive ? "shield.lefthalf.filled" : "shield.slash")
+                HStack(spacing: 6) {
+                    if blockingLive {
+                        SiteIconStack(domains: Array(blocker.blockedSites.prefix(4)), size: 15, spread: hovered || blocklist.value)
+                    } else {
+                        Image(systemName: "shield.slash")
+                    }
+                    Text(blockShortText)
+                }
                     .overlay(alignment: .topLeading) {
                         // Sites are chosen but the one-time setup hasn't been done.
                         if blocker.settings.enabled && blockedCount > 0 && !blocker.helperInstalled {
@@ -521,42 +554,50 @@ struct MenuContentView: View {
     private var blockShortText: String {
         if !blocker.settings.enabled { return "Blocking off" }
         if blockedCount == 0 { return "Block sites" }
-        return blockedCount == 1 ? "1 site" : "\(blockedCount) sites"
+        return "\(blockedCount) blocked"
     }
 
-    /// During a session: what's blocked right now. Opens the picker.
-    private var blockPill: some View {
+    /// During a session, under the title: logos of what's blocked and how many.
+    /// The logos fan out on hover to show it opens the picker.
+    private var blockedLine: some View {
         Hoverable { hovered in
             Button { blocklist.value.toggle() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: blockingLive ? "shield.lefthalf.filled" : "shield.slash")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(blockingLive ? Theme.red : .secondary)
-                    Text(blockPillText).lineLimit(1)
-                    Spacer(minLength: 4)
+                HStack(spacing: 7) {
+                    if blockingLive {
+                        SiteIconStack(domains: Array(blocker.blockedSites.prefix(4)), spread: hovered || blocklist.value)
+                    } else {
+                        Image(systemName: "shield.slash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(blocker.settings.enabled && blockedCount > 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    }
+                    Text(blockedLineText)
+                        .lineLimit(1)
+                        .foregroundStyle(hovered ? .primary : .secondary)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.tertiary)
+                        .opacity(hovered ? 1 : 0)
+                        .offset(x: hovered ? 0 : -3)
                 }
                 .font(.system(size: 12))
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule().fill(Theme.fill.opacity(hovered ? 1.8 : 1)))
-                .contentShape(Capsule())
+                .monospacedDigit()
+                .frame(height: 22)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .pointerStyle(.link)
             .help("Choose sites to block")
+            .accessibilityLabel(blockedLineText)
         }
         .popover(isPresented: $blocklist.value, arrowEdge: .bottom) { BlockPickerView() }
         .transition(.opacity)
     }
 
-    private var blockPillText: String {
+    private var blockedLineText: String {
         if !blocker.settings.enabled { return "Not blocking sites" }
         if blockedCount == 0 { return "Choose sites to block" }
         if !blocker.helperInstalled { return "Blocking needs setup" }
-        return blockedCount == 1 ? "1 site blocked" : "\(blockedCount) sites blocked"
+        return "\(blockedCount) blocked"
     }
 
     private var breakTip: String {
@@ -570,43 +611,47 @@ struct MenuContentView: View {
         return tips[timer.today.entries.count % tips.count]
     }
 
-    /// Start, which morphs into Pause/Resume (or Skip on a break) plus ✕.
+    /// Start, which morphs into Pause/Resume (or Skip on a break), "+N min ▾" and End.
+    /// End asks first during a session, so a stray click doesn't cut it short.
     private var actions: some View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
-                GlassButton(prominent: true, tint: isBreak || breakReady ? Theme.green : nil, height: 30, horizontalPadding: 14,
-                            glassID: "primary", namespace: glass, action: primaryAction) {
-                    Label(primaryTitle, systemImage: primarySymbol)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .keyboardShortcut(timeEdit.editing ? nil : phase == .idle ? .defaultAction : phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
-                .help(primaryHelp)
-
-                if phase == .work || timer.canContinueSession {
-                    GlassButton(height: 30, horizontalPadding: 12, glassID: "more", namespace: glass, action: addTenMinutes) {
-                        Text("+10").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                if phase == .work && confirmEnd.value {
+                    GlassButton(height: 30, horizontalPadding: 14, glassID: "primary", namespace: glass,
+                                action: { confirmEnd.value = false }) {
+                        Text("Cancel").font(.system(size: 12.5, weight: .semibold))
                     }
-                    .accessibilityLabel("Add 10 minutes")
-                    .help(phase == .work ? "Add 10 minutes" : "Keep going for 10 more minutes")
-                    .transition(.opacity)
-                }
-
-                if phase != .idle {
-                    GlassButton(shape: .circle, height: 30, glassID: "cancel", namespace: glass, action: { timer.stop() }) {
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                    .keyboardShortcut(.cancelAction)
+                    GlassButton(prominent: true, height: 30, horizontalPadding: 14, glassID: "more", namespace: glass,
+                                action: { timer.stop() }) {
+                        Label(endConfirmTitle, systemImage: "stop.fill")
+                            .font(.system(size: 12.5, weight: .semibold))
                     }
-                    .accessibilityLabel("End session")
-                    .keyboardShortcut(".", modifiers: .command)
-                    .help("End session  ⌘.")
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    // Pausing is the button you least want, so it's glass; red is for Start and Resume.
+                    GlassButton(prominent: phase != .work || timer.isPaused, tint: isBreak || breakReady ? Theme.green : nil,
+                                height: 30, horizontalPadding: 14, glassID: "primary", namespace: glass, action: primaryAction) {
+                        Label(primaryTitle, systemImage: primarySymbol)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .keyboardShortcut(timeEdit.editing ? nil : phase == .idle ? .defaultAction : phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
+                    .help(primaryHelp)
+
+                    if phase == .work || timer.canContinueSession {
+                        addTimeButton.transition(.opacity)
+                    }
+
+                    if phase == .work {
+                        textButton("End", help: "End session  ⌘.") { confirmEnd.value = true }
+                    } else if isBreak {
+                        textButton("End", help: "End the break  ⌘.") { timer.stop() }
+                    }
                 }
 
                 if breakReady {
-                    GlassButton(shape: .circle, height: 30, glassID: "cancel", namespace: glass, action: { timer.skipBreak() }) {
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
-                    }
-                    .accessibilityLabel("Skip break")
-                    .help("Skip the break and get ready for the next session")
+                    textButton("Skip", help: "Skip the break and get ready for the next session") { timer.skipBreak() }
                 } else if phase == .idle {
                     blockButton
                         .padding(.leading, 2)
@@ -640,8 +685,89 @@ struct MenuContentView: View {
         }
     }
 
-    private func addTenMinutes() {
-        phase == .work ? timer.adjust(minutes: 10) : timer.continueSession(minutes: 10)
+    private static let addOptions = [5, 10, 15, 25]
+
+    /// "+10 min" adds time; the chevron offers other amounts, and the one you
+    /// pick becomes what the button adds.
+    private var addTimeButton: some View {
+        HStack(spacing: 0) {
+            Button { addTime(addMinutes) } label: {
+                Text("+\(addMinutes) min")
+                    .padding(.leading, 12)
+                    .padding(.trailing, 7)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .help(phase == .work ? "Add \(addMinutes) minutes" : "Keep going for \(addMinutes) more minutes")
+            .accessibilityLabel("Add \(addMinutes) minutes")
+
+            Rectangle()
+                .fill(Color.primary.opacity(0.15))
+                .frame(width: 0.5, height: 14)
+
+            Menu {
+                Section("Add time") {
+                    ForEach(Self.addOptions, id: \.self) { minutes in
+                        Toggle("+\(minutes) min", isOn: Binding(
+                            get: { addMinutes == minutes },
+                            set: { _ in addMinutes = minutes; addTime(minutes) }
+                        ))
+                    }
+                }
+                if phase == .work {
+                    Divider()
+                    Button("Take 5 min off") { timer.adjust(minutes: -5) }
+                }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More amounts")
+            .accessibilityLabel("Other amounts of time")
+        }
+        .font(.system(size: 12.5, weight: .semibold))
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .glassEffectID("more", in: glass)
+        .pointerStyle(.link)
+    }
+
+    private func addTime(_ minutes: Int) {
+        phase == .work ? timer.adjust(minutes: minutes) : timer.continueSession(minutes: minutes)
+    }
+
+    /// A quiet word-only button (End, Skip): clearly not another Pause.
+    private func textButton(_ title: String, help: String, action: @escaping () -> Void) -> some View {
+        Hoverable { hovered in
+            Button(action: action) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(hovered ? .primary : .secondary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .pointerStyle(.link)
+            .help(help)
+        }
+        .transition(.opacity)
+    }
+
+    /// "End & log 12m": says what ending now keeps.
+    private var endConfirmTitle: String {
+        let elapsed = max(0, timer.phaseDuration - timer.remaining)
+        return elapsed < 60 ? "End session" : "End & log \(DailyStats.durationText(elapsed))"
     }
 
     private func primaryAction() {
@@ -664,6 +790,8 @@ struct MenuContentView: View {
                 Button("") { timer.adjust(minutes: -5) }.keyboardShortcut("-", modifiers: [])
                 Button("") { timer.adjust(minutes: 5) }.keyboardShortcut("=", modifiers: [])
                 Button("") { timer.skip() }.keyboardShortcut(.rightArrow, modifiers: .command)
+                // Skips the confirm: a shortcut is deliberate.
+                Button("") { timer.stop() }.keyboardShortcut(".", modifiers: .command)
             }
             if isBreak {
                 Button("") { timer.togglePause() }.keyboardShortcut(.space, modifiers: [])

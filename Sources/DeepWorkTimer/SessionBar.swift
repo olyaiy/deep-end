@@ -67,7 +67,7 @@ struct SessionBar: View {
     var height: CGFloat = 4
 
     @StateObject private var hover: HoveredSegment
-    private let gap: CGFloat = 3
+    private let gap: CGFloat = 4
 
     /// `hovering` pre-selects a segment (for design previews).
     init(plan: SessionPlan, height: CGFloat = 4, hovering: Int? = nil) {
@@ -130,11 +130,13 @@ struct SessionBar: View {
 
     @ViewBuilder
     private func segmentView(_ segment: SessionPlan.Segment) -> some View {
-        // Only finished sessions are red; everything still to come is the same grey.
+        // Finished sessions are red, the running one a lighter red, the rest grey.
         switch segment.kind {
         case .done:
             Capsule().fill(Theme.redGradient)
-        case .current, .next, .planned:
+        case .current:
+            Capsule().fill(Theme.red.opacity(0.35))
+        case .next, .planned:
             Capsule().fill(Theme.track)
         }
     }
