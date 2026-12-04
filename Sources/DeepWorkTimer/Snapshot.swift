@@ -138,6 +138,8 @@ enum DesignPreview {
         views.append(("logos-dark", AnyView(LogoSheet().background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
         views.append(("logos-light", AnyView(LogoSheet().background(Color(white: 0.97)))))
         views.append(("picker-dark", AnyView(BlockPickerView().background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
+        views.append(("picker-agents", AnyView(Form { AgentsSection() }.formStyle(.grouped).frame(width: 460)
+            .background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
         views.append(("picker-locked", AnyView(BlockPickerView(lockedUntil: Date().addingTimeInterval(1800))
             .background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
 

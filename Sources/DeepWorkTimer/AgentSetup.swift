@@ -196,6 +196,50 @@ enum AgentClient: String, CaseIterable, Identifiable {
     }
 }
 
+/// Each agent's icon: the real app's when it's installed (the Claude app), otherwise
+/// the one bundled in Resources/AgentIcons.
+private struct AgentIcon: View {
+    let client: AgentClient
+    private static var cache: [AgentClient: NSImage] = [:]
+
+    var body: some View {
+        Group {
+            if client == .codex, let image = Self.image(for: client) {
+                // A one-colour mark: drawn in the text colour so it suits light and dark.
+                Theme.fill.overlay(
+                    Image(nsImage: image).renderingMode(.template).resizable().interpolation(.high)
+                        .aspectRatio(contentMode: .fit).foregroundStyle(.primary).padding(4)
+                )
+            } else if let image = Self.image(for: client) {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+            } else {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.fill)
+            }
+        }
+        .frame(width: 26, height: 26)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    private static func image(for client: AgentClient) -> NSImage? {
+        if let cached = cache[client] { return cached }
+        var image: NSImage?
+        if client == .claudeApp,
+           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") {
+            image = NSWorkspace.shared.icon(forFile: url.path)
+        }
+        if image == nil {
+            let name = client == .claudeCode ? "claude-code" : client == .claudeApp ? "claude-app" : "codex"
+            let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            for folder in [Bundle.main.resourceURL?.appendingPathComponent("AgentIcons"), repo.appendingPathComponent("Resources/AgentIcons")] {
+                if let folder, let found = NSImage(contentsOf: folder.appendingPathComponent(name + ".png")) { image = found; break }
+            }
+        }
+        cache[client] = image
+        return image
+    }
+}
+
 /// Settings › AI agents.
 struct AgentsSection: View {
     @StateObject private var model = AgentsModel()
@@ -206,9 +250,12 @@ struct AgentsSection: View {
                 LabeledContent {
                     row(client)
                 } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(client.name)
-                        Text(client.detail).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        AgentIcon(client: client)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(client.name)
+                            Text(client.detail).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
             }

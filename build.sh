@@ -19,6 +19,8 @@ cp Resources/Info.plist "$OUT/Contents/Info.plist"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$OUT/Contents/Resources/AppIcon.icns"
 # Logos for the built-in blocklist sites (shown in the popover and the picker).
 cp -R Resources/SiteIcons "$OUT/Contents/Resources/SiteIcons"
+# Icons for the agents in Settings › AI agents.
+cp -R Resources/AgentIcons "$OUT/Contents/Resources/AgentIcons"
 codesign --force --sign - "$OUT" >/dev/null
 
 echo "Built $OUT"
