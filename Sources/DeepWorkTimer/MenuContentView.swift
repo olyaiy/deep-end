@@ -17,6 +17,8 @@ struct MenuContentView: View {
     @StateObject private var hoveredDot: HoveredSegment
     /// The pointer is somewhere over the footer.
     @StateObject private var footerHovered = Flag()
+    /// What the hovered "10 more minutes" / "Skip break" link does.
+    @StateObject private var choiceHint = HintText()
     @StateObject private var timeEdit = TimeEditState()
     /// "End" was clicked: the buttons ask to confirm before the session is cut short.
     @StateObject private var confirmEnd = Flag()
@@ -63,6 +65,7 @@ struct MenuContentView: View {
                     titleBlock
                     middleRow
                     actions
+                    if breakReady { breakChoices }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -281,9 +284,12 @@ struct MenuContentView: View {
     }
 
     /// The session name. Mid-session, hovering shows it can be renamed and a click edits it.
+    /// Before a session and during one, the title is the session's name and a click renames it.
+    private var titleEditable: Bool { phase == .work || (phase == .idle && !breakReady) }
+
     private var titleLabel: some View {
         Hoverable { hovered in
-            let editable = phase == .work
+            let editable = titleEditable
             let highlight = hovered && editable
             HStack(spacing: 6) {
                 // Long task names step down a size, then truncate. (minimumScaleFactor
@@ -349,7 +355,7 @@ struct MenuContentView: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if phase == .work && titleEdit.editing {
+            if titleEditable && titleEdit.editing {
                 titleField
             } else {
                 titleLabel
@@ -377,7 +383,8 @@ struct MenuContentView: View {
 
     private var title: String {
         switch phase {
-        case .idle: breakReady ? (timer.pendingBreak == .longBreak ? "Long break time" : "Break time") : "Deep Work"
+        case .idle: breakReady ? (timer.pendingBreak == .longBreak ? "Long break time" : "Break time")
+            : (timer.intention.isEmpty ? "Deep Work" : timer.intention)
         case .work: timer.intention.isEmpty ? "Deep Work" : timer.intention
         case .shortBreak: "Break"
         case .longBreak: "Long Break"
@@ -388,7 +395,7 @@ struct MenuContentView: View {
     /// only for the moment a session finishes. (A running session shows `blockedLine`.)
     private var subtitle: String? {
         switch phase {
-        case .idle: breakReady ? "Session done. Nice work." : nil
+        case .idle: breakReady ? breakTip : nil
         case .work, .shortBreak, .longBreak: nil
         }
     }
@@ -397,20 +404,16 @@ struct MenuContentView: View {
         Date().addingTimeInterval(timer.remaining).formatted(date: .omitted, time: .shortened)
     }
 
-    /// The task field before a session; a status pill of the same size during one.
+    /// A status pill during a break; nothing otherwise (the title and the line under it say the rest).
     @ViewBuilder
     private var middleRow: some View {
         switch phase {
         case .idle where breakReady:
-            statusPill(symbol: "cup.and.saucer.fill", text: breakTip, trailing: nil)
+            // The tip is the subtitle now; the choices sit under the button.
+            EmptyView()
         case .idle:
-            TextField("What are you working on?", text: $timer.intention)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .onSubmit { timer.startWork() }
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule().fill(Theme.fill))
+            // The title is the session's name (click it to rename), so no separate field.
+            EmptyView()
         case .work:
             // What's blocked sits under the title now; the buttons move up.
             EmptyView()
@@ -736,10 +739,7 @@ struct MenuContentView: View {
                     // Pausing is the button you least want, so it's glass; red is for Start and Resume.
                     GlassButton(prominent: phase != .work || timer.isPaused, tint: isBreak || breakReady ? Theme.green : nil,
                                 height: 30, horizontalPadding: phase == .work ? 12 : 14, glassID: "primary", namespace: glass, action: primaryAction) {
-                        Group {
-                            // A waiting break shares the row with "+10 min" and Skip: no room for the cup.
-                            if breakReady { Text(primaryTitle) } else { Label(primaryTitle, systemImage: primarySymbol) }
-                        }
+                        Label(primaryTitle, systemImage: primarySymbol)
                         .font(.system(size: 12.5, weight: .semibold))
                         .contentTransition(.symbolEffect(.replace))
                     }
@@ -747,7 +747,7 @@ struct MenuContentView: View {
                     .help(primaryHelp)
 
                     // Paused, it's just Resume and End: adding time can wait until you're back.
-                    if (phase == .work && !timer.isPaused) || timer.canContinueSession {
+                    if (phase == .work && !timer.isPaused) || (timer.canContinueSession && !breakReady) {
                         addTimeButton.transition(.opacity)
                     }
 
@@ -758,9 +758,7 @@ struct MenuContentView: View {
                     }
                 }
 
-                if breakReady {
-                    textButton("Skip", help: "Skip the break and get ready for the next session") { timer.skipBreak() }
-                } else if phase == .idle {
+                if phase == .idle && !breakReady {
                     blockButton
                         .transition(.opacity)
                 }
@@ -768,9 +766,45 @@ struct MenuContentView: View {
         }
     }
 
+    /// "10 more minutes · Skip break", with a one-line hint of what each does on hover.
+    private var breakChoices: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                choiceLink("10 more minutes", hint: "Carry on with this session, blocking on") {
+                    timer.continueSession(minutes: 10)
+                }
+                Text("·").foregroundStyle(.tertiary)
+                choiceLink("Skip break", hint: "No break; back to ready") { timer.skipBreak() }
+            }
+            .font(.system(size: 12))
+            Text(choiceHint.text ?? " ")
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .opacity(choiceHint.text == nil ? 0 : 1)
+        }
+        .padding(.top, -4)
+        .animation(Theme.spring, value: choiceHint.text)
+    }
+
+    private func choiceLink(_ title: String, hint: String, action: @escaping () -> Void) -> some View {
+        Hoverable { hovered in
+            Button(action: action) {
+                Text(title)
+                    .foregroundStyle(hovered ? .primary : .secondary)
+                    .underline(hovered, color: .secondary.opacity(0.6))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .onChange(of: hovered) { _, inside in
+                if inside { choiceHint.text = hint } else if choiceHint.text == hint { choiceHint.text = nil }
+            }
+        }
+    }
+
     private var primaryTitle: String {
         switch phase {
-        case .idle: breakReady ? "Break" : "Start"
+        case .idle: breakReady ? "Start break" : "Start"
         case .work: timer.isPaused ? "Resume" : "Pause"
         case .shortBreak, .longBreak: "Skip"
         }
@@ -913,4 +947,8 @@ struct MenuContentView: View {
 final class TimeEditState: ObservableObject {
     @Published var editing = false
     @Published var draft = ""
+}
+
+final class HintText: ObservableObject {
+    @Published var text: String?
 }
