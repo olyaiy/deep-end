@@ -160,8 +160,9 @@ struct SiteIcon: View {
                 } else {
                     switch SiteIconStore.fit(image) {
                     case .fills: logo(image).aspectRatio(contentMode: .fit)
-                    // A round badge fills its tile edge to edge; a bare mark gets breathing room.
-                    case .round: tile.overlay(logo(image).aspectRatio(contentMode: .fit).padding(size * 0.02))
+                    // A bare mark gets breathing room on its tile.
+                    // A round badge stays a circle: no tile behind it.
+                    case .round: logo(image).aspectRatio(contentMode: .fit).clipShape(Circle())
                     case .glyph: tile.overlay(logo(image).aspectRatio(contentMode: .fit).padding(size * 0.14))
                     }
                 }
@@ -201,7 +202,6 @@ struct SiteIconStack: View {
         HStack(spacing: spread ? 3 : -size * 0.22) {
             ForEach(Array(domains.enumerated()), id: \.element) { index, domain in
                 SiteIcon(domain: domain, size: size)
-                    .shadow(color: .black.opacity(0.25), radius: 1, x: 1)
                     .rotationEffect(.degrees(spread ? Double(index - domains.count / 2) * 4 : 0))
                     .zIndex(Double(domains.count - index))
             }
