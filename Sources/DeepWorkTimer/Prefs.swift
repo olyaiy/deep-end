@@ -22,6 +22,8 @@ enum Prefs {
         static let appearance = "appearance"
         /// During a session, sites can be added to the blocklist but not removed.
         static let lockBlocklist = "lockBlocklist"
+        /// Download and install new releases from GitHub on their own (see Updater).
+        static let autoUpdate = "autoUpdate"
     }
 
     /// Longest session the dial can be dragged to.
@@ -47,6 +49,7 @@ enum Prefs {
             Key.showTimeInMenuBar: true,
             Key.appearance: Appearance.light.rawValue,
             Key.lockBlocklist: false,
+            Key.autoUpdate: true,
         ])
     }
 
@@ -64,6 +67,7 @@ enum Prefs {
     @MainActor static var musicOnStart: MusicController.OnStart { .init(rawValue: d.string(forKey: Key.musicOnStart) ?? "") ?? .nothing }
     @MainActor static var focusPlaylistURI: String? { MusicController.spotifyURI(from: d.string(forKey: Key.focusPlaylist) ?? "") }
     static var pauseMusicOnBreak: Bool { d.bool(forKey: Key.pauseMusicOnBreak) }
+    static var autoUpdate: Bool { d.bool(forKey: Key.autoUpdate) }
 
     /// Identifier of the Focus mode to turn on, e.g. com.apple.focus.work.
     static var focusMode: String { d.string(forKey: Key.focusMode) ?? "com.apple.donotdisturb.mode.default" }

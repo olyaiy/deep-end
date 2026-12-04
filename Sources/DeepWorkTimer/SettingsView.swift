@@ -146,6 +146,8 @@ struct SettingsView: View {
                 Toggle("Open at login", isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
             }
 
+            UpdatesSection()
+
             Section {
                 LabeledContent("Links and shortcuts") {
                     Text("deepwork://start · pause · stop")
@@ -229,6 +231,58 @@ struct SettingsView: View {
         panel.message = "Choose a wallpaper for focus sessions"
         if panel.runModal() == .OK, let url = panel.url {
             wallpaperPath = url.path
+        }
+    }
+}
+
+/// Version, automatic updates from GitHub, and a button to check now (see Updater).
+struct UpdatesSection: View {
+    @AppStorage(Prefs.Key.autoUpdate) private var autoUpdate = true
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        Section {
+            if Updater.canUpdate {
+                Toggle("Install updates automatically", isOn: $autoUpdate)
+            }
+            LabeledContent("Version \(Updater.currentVersion)") {
+                HStack(spacing: 8) {
+                    statusText
+                    if Updater.canUpdate {
+                        Button("Check Now") { Task { await updater.check(byHand: true) } }
+                            .disabled(updater.isBusy)
+                    }
+                }
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text(Updater.canUpdate
+                 ? "New versions come from Deep End's GitHub releases and install between sessions. Checking by hand installs right away; a running session carries on."
+                 : "This copy wasn't built as an app with an update key, so it doesn't update itself.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var statusText: some View {
+        switch updater.status {
+        case .checking:
+            ProgressView().controlSize(.small)
+        case .downloading(let version):
+            Label("Downloading \(version)…", systemImage: "arrow.down.circle").foregroundStyle(.secondary)
+        case .waitingForSession(let version):
+            Text("\(version) installs after this session").foregroundStyle(.secondary)
+        case .installing(let version):
+            Text("Installing \(version)…").foregroundStyle(.secondary)
+        case .upToDate:
+            Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed(let message):
+            Text(message).foregroundStyle(.orange).lineLimit(2).help(message)
+        case .idle:
+            if let checked = updater.lastChecked {
+                Text("Checked \(checked.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary)
+            }
         }
     }
 }

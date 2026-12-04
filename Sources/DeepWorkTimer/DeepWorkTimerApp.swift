@@ -61,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AgentPaths.refreshCommandLink()
             AgentControlServer.shared.start()
 
+            // Check GitHub for new releases now and then (see Updater.swift).
+            Updater.shared.start()
+
             // Opening the app yourself shows its window, so it's clear where it
             // went. Not at login, not when restarted for an update, and not when
             // a deepwork:// link opened it.

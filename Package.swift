@@ -10,5 +10,7 @@ let package = Package(
         .executableTarget(name: "DeepWorkFocus", path: "Sources/DeepWorkFocus"),
         // The MCP server AI agents launch; it drives the running app (see AgentControl.swift).
         .executableTarget(name: "DeepEndMCP", path: "Sources/DeepEndMCP"),
+        // Signs release zips for the updater; used by release.sh, not shipped in the app.
+        .executableTarget(name: "DeepEndRelease", path: "Sources/DeepEndRelease"),
     ]
 )

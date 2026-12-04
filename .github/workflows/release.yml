@@ -1,0 +1,35 @@
+# Builds, signs and publishes a Deep End release. Start it with ./release.sh 0.2.0
+# (or Actions › Release › Run workflow). The signing key lives only in the
+# DEEPEND_SIGNING_KEY repository secret; installed copies check every release
+# against its public half in Resources/Info.plist.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, e.g. 0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # CFBundleVersion is the commit count, and tags must be visible
+
+      - name: Build, sign and publish
+        env:
+          VERSION: ${{ inputs.version }}
+          DEEPEND_SIGNING_KEY: ${{ secrets.DEEPEND_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./release.sh --publish "$VERSION"

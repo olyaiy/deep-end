@@ -125,8 +125,11 @@ cd deep-end
 ```
 
 That builds **Deep End.app**, installs it to `~/Applications` and launches it. A timer icon appears
-in the menu bar. Run `./build.sh` again after pulling changes; `./build.sh --no-install` only builds
-into `./build`.
+in the menu bar. From then on it keeps itself up to date: every few hours it checks this repo's
+[releases](https://github.com/olyaiy/deep-end/releases), and installs a new version between
+sessions. **Settings › Updates** shows the version, has a **Check Now** button, and lets you turn
+automatic installs off. You can still run `./build.sh` after pulling to get unreleased changes;
+`./build.sh --no-install` only builds into `./build`.
 
 Updating never interrupts a session. The running app saves its timer, quits without undoing
 blocking or Focus, and reopens as the new version, which carries on the countdown from where it
@@ -236,7 +239,23 @@ playing.
 <br>
 
 Everything stays on your Mac: sessions, history and settings are stored in the app's preferences.
-Nothing is sent anywhere. The app only talks to Spotify, and only on your Mac.
+Nothing is sent anywhere. Besides Spotify on your Mac, the only thing it contacts is GitHub's public
+API, to look for a new release (turn that off in Settings › Updates).
+</details>
+
+<details>
+<summary><b>Updates</b>: signed releases from GitHub</summary>
+
+<br>
+
+Every few hours the app asks GitHub for this repo's latest release. If it's newer, it downloads the
+zip and checks its Ed25519 signature against the public key in `Info.plist`. The matching private
+key is a GitHub Actions secret that only the release workflow can use, so only a release built there
+can install itself; the
+version inside the zip must also match the release, so an old one can't be replayed. Then it swaps
+the new app in and restarts the same way `build.sh` does, so a running session carries on.
+Automatic installs wait until no session is running. The Focus helper is only replaced when its
+code changed, since replacing it costs its Full Disk Access grant.
 </details>
 
 ## Development
@@ -271,6 +290,20 @@ sample data and never touch your settings, Focus or wallpaper.
 | `QuickSettingsView.swift`, `SettingsView.swift` | The gear menu and the Settings window |
 | `Theme.swift`, `Prefs.swift` | Colours, buttons, settings keys and defaults |
 | `Snapshot.swift`, `Showcase.swift` | Previews, snapshots and README screenshots |
+| `Updater.swift` | Checks GitHub for releases, verifies and installs them |
+| `Sources/DeepEndRelease/` | Signs release zips (used by `release.sh`) |
+
+### Releasing
+
+```bash
+./release.sh --setup     # once: stores a signing key as a GitHub secret, puts its public half in Info.plist
+./release.sh 0.2.0       # runs the Release workflow on GitHub and waits for it
+```
+
+The workflow (`.github/workflows/release.yml`) bumps the version, builds on a macOS runner, signs the
+zip with the `DEEPEND_SIGNING_KEY` secret, tags, and publishes the GitHub release. You can also start
+it from Actions › Release › Run workflow. Installed copies pick the release up within a few hours.
+Nothing secret is kept on your Mac.
 
 ## License
 
