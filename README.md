@@ -156,6 +156,20 @@ open "deepwork://add?minutes=10"   # also: subtract
 open "deepwork://open"             # show the window
 ```
 
+## Use with AI agents
+
+Deep End ships an MCP server, so Claude Code, the Claude app (Chat and Cowork), Codex or any MCP client can run it directly, without computer use: start and end sessions, add time, rename the session, block or unblock sites and categories, read your history and change settings.
+
+Open **Settings › AI agents** and click **Connect** next to each agent you use (restart the Claude app afterwards). For anything else, **Copy Setup Prompt** gives you a message to paste into the agent so it connects itself, and **Copy JSON Config** gives you the standard `mcpServers` entry.
+
+To set it up by hand, it's a stdio server with no arguments:
+
+```bash
+claude mcp add --scope user deep-end -- "$HOME/Library/Application Support/Deep End/deepend-mcp"
+```
+
+That path is a link the app keeps pointing at the `deepend-mcp` binary inside `Deep End.app`, so configs keep working if the app moves. If Deep End isn't running, the server starts it in the background. The server talks to the app over a private socket that only your user account can open; nothing listens on the network. Tools: `get_status`, `get_history`, `start_session`, `pause`, `resume`, `end_session`, `skip_to_break`, `add_time`, `set_time_remaining`, `rename_session`, `start_break`, `skip_break`, `get_blocklist`, `set_blocking`, `set_category`, `block_sites`, `unblock_sites`, `create_category`, `delete_category`, `get_settings`, `update_settings`, `control_music`, `show`. With **Lock blocked sites during a session** turned on, agents can block sites mid-session but not unblock them.
+
 ## How it works
 
 <details>
