@@ -68,10 +68,13 @@ if [[ "${1:-}" == "--publish" ]]; then
   rm -rf "$STAGE"
   printf '%s' "$DEEPEND_SIGNING_KEY" | "$SIGNER" sign "$ZIP" > "$ZIP.sig"
 
-  BRANCH=$(git branch --show-current)
+  # Someone may have pushed while this built: put the bump on top of their work,
+  # and push the branch and tag together so a rejected push leaves no stray tag.
+  BRANCH=${GITHUB_REF_NAME:-$(git branch --show-current)}
   git commit -q -m "Release $TAG" -- "$PLIST"
+  git pull -q --rebase origin "$BRANCH"
   git tag -a "$TAG" -m "Deep End $VERSION"
-  git push -q origin "$BRANCH" "$TAG"
+  git push -q --atomic origin "HEAD:refs/heads/$BRANCH" "$TAG"
   gh release create "$TAG" "$ZIP" "$ZIP.sig" --title "Deep End $VERSION" --generate-notes --verify-tag
   echo "Published $TAG."
   exit 0
