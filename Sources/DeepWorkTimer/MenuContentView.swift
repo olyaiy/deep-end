@@ -30,7 +30,7 @@ struct MenuContentView: View {
     @ObservedObject private var music = MusicController.shared
     @FocusState private var timeFieldFocused: Bool
     /// Renaming the running session.
-    @StateObject private var titleEdit = TimeEditState()
+    @StateObject private var titleEdit: TimeEditState
     @FocusState private var titleFieldFocused: Bool
     /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
     private var editingText: Bool { timeEdit.editing || titleEdit.editing }
@@ -47,13 +47,21 @@ struct MenuContentView: View {
     private static let dialMinutes = Double(Prefs.maxWorkMinutes)
 
     /// `musicExpanded` opens with the track row showing (for design previews).
-    init(musicExpanded: Bool = false, hoveringDot: Int? = nil) {
+    /// `editingTitle` opens with the name being edited and `recents` suggested (for design previews).
+    init(musicExpanded: Bool = false, hoveringDot: Int? = nil, editingTitle: String? = nil, recents: [RecentTitle] = []) {
         let row = Flag()
         row.value = musicExpanded
         _musicRow = StateObject(wrappedValue: row)
         let dot = HoveredSegment()
         dot.index = hoveringDot
         _hoveredDot = StateObject(wrappedValue: dot)
+        let edit = TimeEditState()
+        if let editingTitle {
+            edit.editing = true
+            edit.draft = editingTitle
+            edit.recents = recents
+        }
+        _titleEdit = StateObject(wrappedValue: edit)
     }
 
     var body: some View {
@@ -63,6 +71,7 @@ struct MenuContentView: View {
                     .frame(width: Self.dialSize, height: Self.dialSize)
                 VStack(alignment: .leading, spacing: phase == .work ? 16 : 12) {
                     titleBlock
+                        .zIndex(1)
                     middleRow
                     actions
                     if breakReady { breakChoices }
@@ -88,6 +97,18 @@ struct MenuContentView: View {
         .animation(Theme.morph, value: confirmEnd.value)
         .onChange(of: phase) { confirmEnd.value = false }
         .background { hiddenShortcuts }
+        // A click anywhere that isn't a control ends editing (and keeps what was typed).
+        .background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if titleEdit.editing { titleFieldFocused = false; commitTitleEdit() }
+                    if timeEdit.editing { timeFieldFocused = false }
+                }
+        )
+        .onChange(of: music.isVisible) { _, open in
+            if !open && titleEdit.editing { commitTitleEdit() }
+        }
         .contextMenu {
             Button("Settings…") { SettingsWindow.show() }
             Divider()
@@ -335,15 +356,100 @@ struct MenuContentView: View {
             )
             .padding(.horizontal, -6)
             .focused($titleFieldFocused)
-            .onSubmit(commitTitleEdit)
+            .onSubmit {
+                if let pick = suggestionList.indices.contains(titleEdit.selected ?? -1) ? suggestionList[titleEdit.selected!] : nil {
+                    titleEdit.draft = pick.title
+                }
+                commitTitleEdit()
+            }
             .onExitCommand { titleEdit.editing = false }
             .onChange(of: titleFieldFocused) { _, focused in
                 if !focused && titleEdit.editing { commitTitleEdit() }
             }
+            .onChange(of: titleEdit.draft) { titleEdit.selected = nil }
+            .onKeyPress(.downArrow) { moveSuggestion(1); return .handled }
+            .onKeyPress(.upArrow) { moveSuggestion(-1); return .handled }
+            .onKeyPress(.tab) {
+                // Tab fills in the highlighted (or first) suggestion without committing.
+                guard let pick = suggestionList[safe: titleEdit.selected ?? 0] else { return .ignored }
+                titleEdit.draft = pick.title
+                return .handled
+            }
+            .overlay(alignment: .topLeading) {
+                if !suggestionList.isEmpty {
+                    suggestionsMenu
+                        .offset(x: -6, y: 32)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+    }
+
+    /// Recent session names matching what's typed, most recent first.
+    private var suggestionList: [RecentTitle] {
+        let draft = titleEdit.draft.trimmingCharacters(in: .whitespaces)
+        return titleEdit.recents
+            .filter { $0.title.caseInsensitiveCompare(draft) != .orderedSame }
+            .filter { draft.isEmpty || $0.title.localizedCaseInsensitiveContains(draft) }
+            .prefix(3)
+            .map { $0 }
+    }
+
+    private func moveSuggestion(_ step: Int) {
+        let count = suggestionList.count
+        guard count > 0 else { return }
+        let next = (titleEdit.selected ?? (step > 0 ? -1 : count)) + step
+        titleEdit.selected = min(count - 1, max(0, next))
+    }
+
+    /// A small menu of recent names under the field, like a search field's completions.
+    private var suggestionsMenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Recent")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.tertiary)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+            ForEach(Array(suggestionList.enumerated()), id: \.element.title) { index, item in
+                Hoverable { hovered in
+                    let selected = titleEdit.selected == index || (titleEdit.selected == nil && hovered)
+                    Button {
+                        titleEdit.draft = item.title
+                        commitTitleEdit()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(item.title)
+                                .font(.system(size: 13, weight: .medium))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 8)
+                            Text(DailyStats.durationText(item.seconds))
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+                        }
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .padding(.horizontal, 8)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Color.accentColor : .clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(4)
+        .frame(width: 222, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+        .tint(.blue)
     }
 
     private func beginTitleEdit() {
         titleEdit.draft = timer.intention
+        titleEdit.recents = RecentTitle.load()
+        titleEdit.selected = nil
         titleEdit.editing = true
         DispatchQueue.main.async { titleFieldFocused = true }
     }
@@ -912,6 +1018,8 @@ struct MenuContentView: View {
     }
 
     private func primaryAction() {
+        // Starting while renaming uses the new name.
+        if titleEdit.editing { commitTitleEdit() }
         switch phase {
         case .idle: breakReady ? timer.startBreak() : timer.startWork()
         case .work: timer.togglePause()
@@ -944,9 +1052,40 @@ struct MenuContentView: View {
     }
 }
 
+/// A session name used recently, with how long you've spent on it in the last two weeks.
+struct RecentTitle: Equatable {
+    var title: String
+    var seconds: TimeInterval
+    var lastUsed: Date
+
+    static func load(days: Int = 14) -> [RecentTitle] {
+        var byTitle: [String: RecentTitle] = [:]
+        for offset in 0..<days {
+            let date = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) ?? Date()
+            for entry in DailyStats.load(day: DailyStats.keyFormatter.string(from: date)).entries {
+                let title = entry.intention.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { continue }
+                let key = title.lowercased()
+                var item = byTitle[key] ?? RecentTitle(title: title, seconds: 0, lastUsed: .distantPast)
+                item.seconds += entry.seconds
+                if entry.endedAt > item.lastUsed { item.lastUsed = entry.endedAt; item.title = title }
+                byTitle[key] = item
+            }
+        }
+        return byTitle.values.sorted { $0.lastUsed > $1.lastUsed }
+    }
+}
+
+extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
+
 final class TimeEditState: ObservableObject {
     @Published var editing = false
     @Published var draft = ""
+    /// Recent names to suggest while renaming, and the one picked with the arrow keys.
+    @Published var recents: [RecentTitle] = []
+    @Published var selected: Int?
 }
 
 final class HintText: ObservableObject {

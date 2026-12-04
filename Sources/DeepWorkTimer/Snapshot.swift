@@ -148,6 +148,12 @@ enum DesignPreview {
         let track = MusicController.Track(title: "Weightless", artist: "Marconi Union", artworkURL: nil)
         views.append(("music-playing", AnyView(MenuContentView().environmentObject(focusing))))
         views.append(("music-hover", AnyView(MenuContentView(musicExpanded: true).environmentObject(focusing))))
+        let recents = [RecentTitle(title: "Phys 200 Study", seconds: 11400, lastUsed: Date()),
+                       RecentTitle(title: "Phys HW set 7", seconds: 6000, lastUsed: Date().addingTimeInterval(-86400)),
+                       RecentTitle(title: "Q4 planning doc", seconds: 18000, lastUsed: Date().addingTimeInterval(-172800))]
+        let idle = scenarios().first { $0.0 == "idle" }!.1
+        views.append(("picker-name-edit", AnyView(MenuContentView(editingTitle: "Ph", recents: recents).environmentObject(idle)
+            .background(Color(white: 0.16)).environment(\.colorScheme, .dark))))
         views.append(("dot-hover-done", AnyView(MenuContentView(hoveringDot: 0).environmentObject(focusing))))
         views.append(("dot-hover-now", AnyView(MenuContentView(hoveringDot: 2).environmentObject(focusing))))
 
