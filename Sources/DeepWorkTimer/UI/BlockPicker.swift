@@ -1,36 +1,26 @@
 import SwiftUI
 
-/// Choose what gets blocked during focus: built-in categories (with per-site
-/// opt-outs), your own categories, and one-off sites.
-///
-/// During a session the list is locked: you can block more, but nothing can be
-/// unblocked until the session ends. That's the point of blocking.
+/// Choose what gets blocked during focus: built-in categories (with per-site opt-outs), your own categories, and one-off sites.
+/// During a session the list is locked: you can block more, but nothing can be unblocked until it ends.
 struct BlockPickerView: View {
     /// When the running session ends. Set while a session is blocking sites.
     var lockedUntil: Date?
     @Local private var ui = BlockPickerUI()
     private var blocker: SiteBlocker { .shared }
-
     private var locked: Bool { lockedUntil != nil }
     private var query: String { ui.newSite.trimmingCharacters(in: .whitespaces).lowercased() }
-
     var body: some View {
         VStack(spacing: 0) {
             header
             if !blocker.helperInstalled { setupBanner }
             if let error = blocker.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                    .font(.system(size: 11.5)).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
             }
             // One field: type to find a site or category, Return to block it.
             SiteField(placeholder: "Add a site, or search", icon: "magnifyingglass", text: Bindable(ui).newSite) { blocker.add(site: $0) }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
-                .disabled(!blocker.settings.enabled)
+                .padding(.horizontal, 16).padding(.bottom, 10).disabled(!blocker.settings.enabled)
             Divider().opacity(0.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -40,54 +30,39 @@ struct BlockPickerView: View {
                         SectionLabel("Categories").padding(.top, 4)
                         ForEach(builtIn) { CategoryRow(category: $0, ui: ui, locked: locked, forceOpen: !query.isEmpty) }
                     }
-
                     let custom = blocker.settings.customCategories.filter(matches)
                     if query.isEmpty || !custom.isEmpty {
                         SectionLabel("Your categories").padding(.top, 10)
                         ForEach(custom) { CategoryRow(category: $0, ui: ui, locked: locked, forceOpen: !query.isEmpty) }
                     }
                     if query.isEmpty { newCategoryRow }
-
                     let sites = blocker.settings.customSites.filter { query.isEmpty || $0.contains(query) }
                     if !sites.isEmpty {
                         SectionLabel("Your sites").padding(.top, 10)
                         FlowLayout(spacing: 6) {
                             ForEach(sites, id: \.self) { site in
-                                SiteChip(site: site, isOn: true, tint: Theme.red,
-                                         onRemove: locked ? nil : { blocker.remove(site: site) })
+                                SiteChip(site: site, isOn: true, tint: Theme.red, onRemove: locked ? nil : { blocker.remove(site: site) })
                             }
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.top, 2)
+                        .padding(.horizontal, 8).padding(.top, 2)
                     }
-
                     if !query.isEmpty && builtIn.isEmpty && custom.isEmpty && sites.isEmpty && newDomain == nil {
                         Text("No matches. Type a full address like example.com to block it.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 10)
+                            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 10)
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
-                .disabled(!blocker.settings.enabled)
-                .opacity(blocker.settings.enabled ? 1 : 0.45)
+                .padding(.horizontal, 8).padding(.vertical, 8)
+                .disabled(!blocker.settings.enabled).opacity(blocker.settings.enabled ? 1 : 0.45)
             }
             .frame(maxHeight: 420)
             if locked {
                 Divider().opacity(0.5)
                 Text("You can add sites during a session. Removing them waits until it ends.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .font(.system(size: 11)).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
-        .frame(width: 340)
-        .tint(Theme.red)
+        .frame(width: 340).tint(Theme.red)
         .animation(Theme.spring, value: ui.expanded)
         .animation(Theme.spring, value: query.isEmpty)
         .animation(Theme.spring, value: blocker.settings.customCategories.count)
@@ -113,16 +88,13 @@ struct BlockPickerView: View {
                     }
                     Spacer(minLength: 0)
                     Text("↩").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
-                    Image(systemName: "plus.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.red)
-                        .frame(width: 26, height: 26)
+                    Image(systemName: "plus.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.red).frame(width: 26, height: 26)
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 42)
+                .padding(.horizontal, 8).frame(height: 42)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.red.opacity(hovered ? 0.16 : 0.1)))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
+            .buttonStyle(.plain).pointerStyle(.link)
         }
         .padding(.bottom, 6)
     }
@@ -140,32 +112,22 @@ struct BlockPickerView: View {
                     if locked { Image(systemName: "lock.fill").font(.system(size: 9, weight: .semibold)) }
                     Text(summary)
                 }
-                .font(.system(size: 11.5))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+                .font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer()
-            // Mid-session blocking can't be switched off, so the switch steps aside
-            // (a disabled switch reads as "off").
+            // Mid-session blocking can't be switched off, so the switch steps aside (a disabled switch reads as "off").
             if !(locked && blocker.settings.enabled) {
-                Toggle("Block distractions", isOn: Bindable(blocker).settings.enabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
+                Toggle("Block distractions", isOn: Bindable(blocker).settings.enabled).toggleStyle(.switch).controlSize(.small).labelsHidden()
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 12)
     }
 
     private var summary: String {
         guard blocker.settings.enabled else { return "Off" }
         let n = blocker.blockedSites.count
         let sites = n == 1 ? "1 site" : "\(n) sites"
-        if let lockedUntil {
-            return "Locked until \(lockedUntil.formatted(date: .omitted, time: .shortened)) · \(sites)"
-        }
+        if let lockedUntil { return "Locked until \(lockedUntil.formatted(date: .omitted, time: .shortened)) · \(sites)" }
         return "\(sites), during focus sessions"
     }
 
@@ -174,19 +136,14 @@ struct BlockPickerView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("One-time setup").font(.system(size: 12, weight: .semibold))
                 Text("macOS asks for your password once so the timer can block sites.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Button("Set Up…") { blocker.installHelper() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+            Button("Set Up…") { blocker.installHelper() }.buttonStyle(.borderedProminent).controlSize(.small)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.red.opacity(0.08)))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 12).padding(.bottom, 10)
     }
 
     @ViewBuilder
@@ -195,36 +152,26 @@ struct BlockPickerView: View {
             HStack(spacing: 12) {
                 Image(systemName: "folder.badge.plus").foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
                 TextField("Category name", text: Bindable(ui).newCategoryName)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .onSubmit(createCategory)
+                    .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(createCategory)
                     .onExitCommand { ui.addingCategory = false; ui.newCategoryName = "" }
-                Button("Add", action: createCategory)
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 12, weight: .semibold))
+                Button("Add", action: createCategory).buttonStyle(.borderless).font(.system(size: 12, weight: .semibold))
                     .disabled(ui.newCategoryName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 40)
+            .padding(.horizontal, 8).frame(height: 40)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.fill))
         } else {
             Hoverable { hovered in
                 Button { ui.addingCategory = true } label: {
                     HStack(spacing: 12) {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
-                            .frame(width: 18, height: 18)
-                            .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .bold)))
-                            .frame(width: 46, alignment: .leading)
+                            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).frame(width: 18, height: 18)
+                            .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .bold))).frame(width: 46, alignment: .leading)
                         Text("New category").font(.system(size: 13, weight: .medium))
                     }
                     .foregroundStyle(hovered ? Theme.red : Theme.red.opacity(0.8))
-                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 8).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .pointerStyle(.link)
+                .buttonStyle(.plain).pointerStyle(.link)
             }
         }
     }
@@ -249,8 +196,7 @@ final class BlockPickerUI {
 
 // MARK: Rows
 
-/// A category: its sites' logos, name and count. Clicking the row blocks or
-/// unblocks it; the arrow opens it to show (and allow) individual sites.
+/// A category: logos, name and count. Clicking the row blocks/unblocks it; the arrow opens it to show individual sites.
 private struct CategoryRow: View {
     let category: BlockCategory
     let ui: BlockPickerUI
@@ -258,19 +204,16 @@ private struct CategoryRow: View {
     /// Open while searching, so matching sites are visible.
     var forceOpen = false
     private var blocker: SiteBlocker { .shared }
-
     private var isOn: Bool { blocker.isOn(category) }
     private var isExpanded: Bool { forceOpen || ui.expanded.contains(category.id) }
     private var active: Int { blocker.activeCount(in: category) }
     private var partial: Bool { isOn && active < category.domains.count }
     /// During a session you can block a category but not unblock it.
     private var canToggle: Bool { !(locked && isOn) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Hoverable { hovered in
-                // Three separate click targets, none nested: the name area and the
-                // tick both block/unblock, the arrow opens the category.
+                // Three separate click targets, none nested: name area and tick both block/unblock, the arrow opens.
                 HStack(spacing: 12) {
                     Button(action: toggle) {
                         HStack(spacing: 12) {
@@ -280,18 +223,14 @@ private struct CategoryRow: View {
                                 Text(lockNudge ? "Locked until the session ends" : countText)
                                     .font(.system(size: 11))
                                     .foregroundStyle(lockNudge ? AnyShapeStyle(Theme.red) : isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
-                                    .monospacedDigit()
-                                    .contentTransition(.opacity)
+                                    .monospacedDigit().contentTransition(.opacity)
                             }
                             Spacer(minLength: 0)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .pointerStyle(.link)
+                    .buttonStyle(.plain).pointerStyle(.link)
                     .accessibilityLabel(isOn ? "Unblock \(category.name)" : "Block \(category.name)")
-
                     Button {
                         if ui.expanded.contains(category.id) { ui.expanded.remove(category.id) } else { ui.expanded.insert(category.id) }
                     } label: {
@@ -299,29 +238,22 @@ private struct CategoryRow: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(hovered || isExpanded ? .secondary : .tertiary)
                             .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .frame(width: 24, height: 28)
-                            .contentShape(Rectangle())
+                            .frame(width: 24, height: 28).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .pointerStyle(.link)
+                    .buttonStyle(.plain).pointerStyle(.link)
                     .help(isExpanded ? "Hide sites" : "Show sites")
                     .accessibilityLabel(isExpanded ? "Hide \(category.name) sites" : "Show \(category.name) sites")
-
                     CheckToggle(state: !canToggle ? .locked : partial ? .partial : isOn ? .on : .off, tint: Theme.red, action: toggle)
                         .help(canToggle ? "" : "Locked until the session ends")
                         .accessibilityLabel(isOn ? "Unblock \(category.name)" : "Block \(category.name)")
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 42)
+                .padding(.horizontal, 8).frame(height: 42)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hovered || isExpanded ? Theme.fill : .clear))
                 .animation(Theme.spring, value: lockNudge)
             }
-
             if isExpanded {
                 expandedContent
-                    .padding(.leading, 66)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 8)
+                    .padding(.leading, 66).padding(.trailing, 8).padding(.vertical, 8)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -345,16 +277,12 @@ private struct CategoryRow: View {
         let domains = SiteIconStore.distinct(category.domains, limit: 3)
         Group {
             if domains.isEmpty {
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.tertiary)
+                Image(systemName: "folder.fill").font(.system(size: 13)).foregroundStyle(.tertiary)
             } else {
                 SiteIconStack(domains: domains, size: 18, spread: spread)
             }
         }
-        .frame(width: 46, alignment: .leading)
-        .saturation(isOn ? 1 : 0.35)
-        .opacity(isOn ? 1 : 0.75)
+        .frame(width: 46, alignment: .leading).saturation(isOn ? 1 : 0.35).opacity(isOn ? 1 : 0.75)
     }
 
     private var countText: String {
@@ -391,8 +319,7 @@ private struct CategoryRow: View {
                     Button(role: .destructive) { blocker.deleteCategory(category) } label: {
                         Label("Delete category", systemImage: "trash").font(.system(size: 11.5))
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
+                    .buttonStyle(.borderless).foregroundStyle(.red)
                 }
             } else if !locked {
                 Text("Click a site to allow it.").font(.system(size: 10.5)).foregroundStyle(.tertiary)
@@ -407,20 +334,16 @@ private struct CheckToggle: View {
     let state: State
     let tint: Color
     let action: () -> Void
-
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 18))
                 .foregroundStyle(state == .off ? AnyShapeStyle(.tertiary) : state == .locked ? AnyShapeStyle(tint.opacity(0.75)) : AnyShapeStyle(tint))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 26, height: 26)
-                .contentShape(Rectangle())
+                .frame(width: 26, height: 26).contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
-        .pointerStyle(state == .locked ? nil : .link)
+        .buttonStyle(PressStyle()).pointerStyle(state == .locked ? nil : .link)
     }
-
     private var symbol: String {
         switch state {
         case .on: "checkmark.circle.fill"
@@ -438,36 +361,23 @@ private struct SiteChip: View {
     let tint: Color
     var onTap: (() -> Void)?
     var onRemove: (() -> Void)?
-
     var body: some View {
         Hoverable { hovered in
             HStack(spacing: 5) {
-                SiteIcon(domain: site, size: 14)
-                    .saturation(isOn ? 1 : 0)
-                    .opacity(isOn ? 1 : 0.6)
-                Text(site)
-                    .strikethrough(!isOn, color: .secondary)
-                    .foregroundStyle(isOn ? .primary : .secondary)
+                SiteIcon(domain: site, size: 14).saturation(isOn ? 1 : 0).opacity(isOn ? 1 : 0.6)
+                Text(site).strikethrough(!isOn, color: .secondary).foregroundStyle(isOn ? .primary : .secondary)
                 if onRemove != nil {
                     Button { onRemove?() } label: {
                         Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(hovered ? .primary : .tertiary)
-                            .frame(width: 14, height: 14)
-                            .contentShape(Circle())
+                            .foregroundStyle(hovered ? .primary : .tertiary).frame(width: 14, height: 14).contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(site)")
+                    .buttonStyle(.plain).accessibilityLabel("Remove \(site)")
                 }
             }
-            .font(.system(size: 11.5))
-            .padding(.leading, 5)
-            .padding(.trailing, onRemove == nil ? 9 : 5)
-            .frame(height: 24)
+            .font(.system(size: 11.5)).padding(.leading, 5).padding(.trailing, onRemove == nil ? 9 : 5).frame(height: 24)
             .background(Capsule().fill(isOn ? tint.opacity(hovered ? 0.18 : 0.11) : Theme.fill))
             .overlay(Capsule().strokeBorder(isOn ? tint.opacity(0.25) : .clear))
-            .contentShape(Capsule())
-            .pointerStyle(onTap != nil ? .link : nil)
-            .onTapGesture { onTap?() }
+            .contentShape(Capsule()).pointerStyle(onTap != nil ? .link : nil).onTapGesture { onTap?() }
         }
     }
 }
@@ -479,27 +389,18 @@ private struct SiteField: View {
     @Binding var text: String
     let onAdd: (String) -> Bool
     @Local private var invalid = false
-
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: text.isEmpty ? icon : "plus.circle.fill")
-                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.red))
-                .frame(width: 14)
+                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Theme.red)).frame(width: 14)
             TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
-                .onSubmit(submit)
-                .onChange(of: text) { invalid = false }
-            if invalid {
-                Text("Not a website").font(.system(size: 11)).foregroundStyle(.orange)
-            }
+                .textFieldStyle(.plain).font(.system(size: 12.5)).onSubmit(submit).onChange(of: text) { invalid = false }
+            if invalid { Text("Not a website").font(.system(size: 11)).foregroundStyle(.orange) }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 10).frame(height: 30)
         .background(Capsule().fill(Theme.fill))
         .overlay(Capsule().strokeBorder(invalid ? Color.orange.opacity(0.6) : .clear))
     }
-
     private func submit() {
         guard !text.isEmpty else { return }
         if onAdd(text) { text = "" } else { invalid = true }
@@ -511,11 +412,7 @@ private struct SectionLabel: View {
     init(_ title: String) { self.title = title }
     var body: some View {
         Text(title)
-            .font(.system(size: 10.5, weight: .semibold))
-            .textCase(.uppercase)
-            .tracking(0.6)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 2)
+            .font(.system(size: 10.5, weight: .semibold)).textCase(.uppercase).tracking(0.6)
+            .foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 2)
     }
 }

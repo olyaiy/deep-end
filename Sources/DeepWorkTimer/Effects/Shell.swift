@@ -6,7 +6,6 @@ enum Shell {
         let tool: String, status: Int32, output: String
         var description: String { "\(URL(fileURLWithPath: tool).lastPathComponent) failed: \(output)" }
     }
-
     @discardableResult
     static func run(_ tool: String, _ arguments: [String], input: String? = nil) async throws -> String {
         try await Task.detached {
@@ -28,9 +27,6 @@ enum Shell {
             return text
         }.value
     }
-
     /// For callers that don't care how it went.
-    static func spawn(_ tool: String, _ arguments: [String]) {
-        Task { _ = try? await run(tool, arguments) }
-    }
+    static func spawn(_ tool: String, _ arguments: [String]) { Task { _ = try? await run(tool, arguments) } }
 }

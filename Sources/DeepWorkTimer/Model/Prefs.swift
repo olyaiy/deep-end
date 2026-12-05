@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Every setting, once: its UserDefaults key (the case name), default, and how
-/// agents see it (see AgentTools). Views bind with `@AppStorage(.workMinutes)`.
+/// Every setting, once: UserDefaults key (the case name), default, how agents see it. Views use `@AppStorage(.workMinutes)`.
 enum Pref: String, CaseIterable {
     // Exposed to agents, in the order they're listed.
     case workMinutes, shortBreakMinutes, longBreakMinutes, sessionsPerLongBreak, dailyGoalMinutes
@@ -10,12 +9,8 @@ enum Pref: String, CaseIterable {
     case musicEnabled, musicSource, musicOnStart, focusPlaylist, pauseMusicOnBreak
     // App only.
     case focusMode, wallpaperPath, autoUpdate
-
     enum Kind { case int(ClosedRange<Int>), bool, choice([String]), text }
-
-    /// Longest session the dial can be dragged to.
-    static let maxWorkMinutes = 120
-
+    static let maxWorkMinutes = 120  // longest session the dial can be dragged to
     var defaultValue: Any {
         switch self {
         case .workMinutes: 50
@@ -59,16 +54,12 @@ enum Pref: String, CaseIterable {
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: Dictionary(uniqueKeysWithValues: allCases.map { ($0.rawValue, $0.defaultValue) }))
     }
-
     var int: Int { UserDefaults.standard.integer(forKey: rawValue) }
     var bool: Bool { UserDefaults.standard.bool(forKey: rawValue) }
     var string: String { UserDefaults.standard.string(forKey: rawValue) ?? "" }
     func set(_ value: Any) { UserDefaults.standard.set(value, forKey: rawValue) }
-
     static var longBreakEvery: Int { max(1, Pref.sessionsPerLongBreak.int) }
     static var dailyGoal: Int { max(15, Pref.dailyGoalMinutes.int) }
-
-    /// The user's chosen wallpaper, or nil to use the generated default.
     static var wallpaperURL: URL? {
         let path = Pref.wallpaperPath.string
         return !path.isEmpty && FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
@@ -85,13 +76,11 @@ extension AppStorage where Value == String {
     init(_ pref: Pref) { self.init(wrappedValue: pref.defaultValue as! String, pref.rawValue) }
 }
 
-/// Calls `onChange` (on the main thread) when any of `prefs` actually changes value,
-/// rather than on every UserDefaults write in the process.
+/// Calls `onChange` (on main) when any of `prefs` actually changes value, not on every UserDefaults write.
 final class PrefObserver: NSObject {
     private let prefs: [Pref]
     private let onChange: @MainActor (Pref) -> Void
     private var last: [Pref: String] = [:]
-
     init(_ prefs: [Pref], onChange: @escaping @MainActor (Pref) -> Void) {
         self.prefs = prefs
         self.onChange = onChange
@@ -101,9 +90,7 @@ final class PrefObserver: NSObject {
             UserDefaults.standard.addObserver(self, forKeyPath: pref.rawValue, options: [], context: nil)
         }
     }
-
     private static func value(_ pref: Pref) -> String { "\(UserDefaults.standard.object(forKey: pref.rawValue) ?? "")" }
-
     override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
         DispatchQueue.main.async { [self] in
             guard let pref = keyPath.flatMap(Pref.init(rawValue:)) else { return }
@@ -115,15 +102,12 @@ final class PrefObserver: NSObject {
     }
 }
 
-/// Light, dark, or follow the system. Applied app-wide, so the popover,
-/// settings, toasts and pickers all match.
+/// Applied app-wide, so the popover, settings, toasts and pickers all match.
 enum Appearance: String, CaseIterable {
     case system, light, dark
-
     var title: String { self == .system ? "Auto" : rawValue.capitalized }
     var symbol: String { [.system: "circle.lefthalf.filled", .light: "sun.max.fill", .dark: "moon.fill"][self]! }
     static var current: Appearance { Appearance(rawValue: Pref.appearance.string) ?? .light }
-
     @MainActor
     static func apply(_ appearance: Appearance = current) {
         NSApp.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .light ? .aqua : .darkAqua)

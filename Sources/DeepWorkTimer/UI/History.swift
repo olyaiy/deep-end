@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Your focus history: one sentence on how it's going, a GitHub-style grid of
-/// the last 26 weeks (shaded by progress toward the daily goal), and what you
-/// actually worked on. Hovering a day swaps the list for that day's sessions.
+/// Focus history: a one-sentence insight, a 26-week grid shaded by progress toward the daily goal, and what you
+/// worked on. Hovering a day swaps the list for that day's sessions.
 struct HistoryView: View {
     nonisolated static let weeks = 26
     private let data: HistoryData
@@ -12,12 +11,10 @@ struct HistoryView: View {
     @Local private var hover: HistoryData.Cell?
     private let cell: CGFloat = 11, gap: CGFloat = 3, labelWidth: CGFloat = 26
     private static let detailRows = 4
-
     init(days: [String: DailyStats], compact: Bool = false, weeks: Int = HistoryView.weeks) {
         data = HistoryData(days: days, weeks: min(weeks, Self.weeks))
         self.compact = compact
     }
-
     @MainActor
     init(stats: StatsStore, compact: Bool = false, weeks: Int = HistoryView.weeks) {
         self.init(days: stats.days, compact: compact, weeks: weeks)
@@ -36,9 +33,7 @@ struct HistoryView: View {
                     }
                     Spacer()
                 }
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+                .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
             }
             .frame(width: gridWidth)
         } else {
@@ -51,17 +46,14 @@ struct HistoryView: View {
                 Divider()
                 detail
             }
-            .padding(20)
-            .frame(width: gridWidth + 40)
-            .monospacedDigit()
+            .padding(20).frame(width: gridWidth + 40).monospacedDigit()
         }
     }
-
     private var gridWidth: CGFloat { labelWidth + gap + CGFloat(data.columns.count) * (cell + gap) - gap }
     private func duration(_ seconds: TimeInterval) -> String { DailyStats.durationText(seconds) }
     private func bold(_ s: String) -> Text { Text(s).fontWeight(.semibold).foregroundStyle(.primary) }
 
-    /// The single most interesting thing about your recent focus, as a sentence.
+    /// The most interesting thing about your recent focus, as a sentence.
     private var insight: some View {
         let week = bold(duration(data.week(0)))
         return Group {
@@ -75,14 +67,10 @@ struct HistoryView: View {
             case .plain: Text("\(week) in the last 7 days.")
             }
         }
-        .font(.system(size: 13.5))
-        .foregroundStyle(.secondary)
-        .lineSpacing(2)
-        .fixedSize(horizontal: false, vertical: true)
+        .font(.system(size: 13.5)).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Grid
-
     private var grid: some View {
         HStack(alignment: .top, spacing: gap) {
             VStack(alignment: .leading, spacing: gap) {
@@ -91,9 +79,7 @@ struct HistoryView: View {
                     // Every other weekday, in the calendar's own order.
                     let cal = Calendar.current
                     Text(row % 2 == 1 ? String(cal.shortWeekdaySymbols[(row + cal.firstWeekday - 1) % 7].prefix(3)) : "")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .frame(width: labelWidth, height: cell, alignment: .leading)
+                        .font(.system(size: 10)).foregroundStyle(.tertiary).frame(width: labelWidth, height: cell, alignment: .leading)
                 }
             }
             ForEach(data.columns.indices, id: \.self) { i in
@@ -106,12 +92,10 @@ struct HistoryView: View {
             }
         }
     }
-
     private func square(_ day: HistoryData.Cell) -> some View {
         let seconds = data.days[day.key]?.focusSeconds ?? 0
         let shape = RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-        return shape
-            .fill(color(for: seconds))
+        return shape.fill(color(for: seconds))
             .overlay(shape.strokeBorder(hover == day ? Color.primary.opacity(0.7) : (day.isToday ? Theme.red : .clear), lineWidth: 1.2))
             .frame(width: cell, height: cell)
             .onHover { inside in if inside { hover = day } else if hover == day { hover = nil } }
@@ -124,7 +108,6 @@ struct HistoryView: View {
         let ratio = seconds / Double(max(1, goalMinutes * 60))
         return Theme.red.opacity(ratio < 0.25 ? 0.25 : ratio < 0.5 ? 0.45 : ratio < 1 ? 0.7 : 1)
     }
-
     private var legend: some View {
         HStack(spacing: 4) {
             Text("Less").padding(.trailing, 2)
@@ -133,12 +116,10 @@ struct HistoryView: View {
             }
             Text("More").padding(.leading, 2)
         }
-        .font(.system(size: 10))
-        .foregroundStyle(.tertiary)
+        .font(.system(size: 10)).foregroundStyle(.tertiary)
     }
 
     // MARK: Detail
-
     /// What you worked on this week, or the hovered day's sessions.
     private var detail: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -166,7 +147,6 @@ struct HistoryView: View {
         // Keep the panel from jumping as you move across days.
         .frame(minHeight: 16 + CGFloat(Self.detailRows) * 26 + 14, alignment: .top)
     }
-
     private func header(_ title: String, trailing: String?) -> some View {
         HStack {
             Text(title).font(.system(size: 12, weight: .semibold))
@@ -175,7 +155,6 @@ struct HistoryView: View {
         }
         .frame(height: 16)
     }
-
     private func topicRow(_ name: String, seconds: TimeInterval, fraction: Double) -> some View {
         HStack(spacing: 12) {
             Text(name).font(.system(size: 12.5)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
@@ -190,25 +169,20 @@ struct HistoryView: View {
         }
         .frame(height: 16)
     }
-
     private func sessionRow(_ entry: DailyStats.Entry) -> some View {
         HStack(spacing: 12) {
             Text(entry.endedAt.addingTimeInterval(-entry.seconds).formatted(date: .omitted, time: .shortened))
                 .font(.system(size: 12)).foregroundStyle(.secondary).frame(width: 62, alignment: .leading)
             Text(entry.intention.isEmpty ? "Untitled session" : entry.intention)
-                .font(.system(size: 12.5))
-                .foregroundStyle(entry.intention.isEmpty ? .secondary : .primary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.system(size: 12.5)).foregroundStyle(entry.intention.isEmpty ? .secondary : .primary)
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             Text(duration(entry.seconds)).font(.system(size: 12)).foregroundStyle(.secondary)
             Image(systemName: entry.completed ? "checkmark.circle.fill" : "stop.circle")
-                .font(.system(size: 11))
-                .foregroundStyle(entry.completed ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary))
+                .font(.system(size: 11)).foregroundStyle(entry.completed ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary))
                 .help(entry.completed ? "Finished" : "Ended early")
         }
         .frame(height: 16)
     }
-
     private func placeholder(_ text: String) -> some View { Text(text).font(.system(size: 12)).foregroundStyle(.tertiary) }
     private func more(_ n: Int) -> some View { Text("+\(n) more").font(.system(size: 11)).foregroundStyle(.tertiary) }
 }
@@ -233,7 +207,6 @@ struct HistoryData {
         self.days = days
         let cal = Calendar.current, now = Date(), today = cal.startOfDay(for: now), span = HistoryView.weeks * 7
         focus = (0..<span).map { days[DailyStats.key(for: cal.date(byAdding: .day, value: -$0, to: now) ?? now)]?.focusSeconds ?? 0 }
-
         let weekdayIndex = (cal.component(.weekday, from: today) - cal.firstWeekday + 7) % 7
         let start = cal.date(byAdding: .day, value: -(weeks - 1) * 7 - weekdayIndex, to: today)!
         columns = (0..<weeks).map { w in
@@ -242,7 +215,6 @@ struct HistoryData {
                 return date <= today ? Cell(date: date, key: DailyStats.key(for: date), isToday: date == today) : nil
             }
         }
-
         // Session names from the last 7 days, most time first; unnamed sessions are grouped.
         var totals: [String: (name: String, seconds: TimeInterval)] = [:]
         for offset in 0..<7 {
@@ -274,7 +246,6 @@ struct HistoryData {
         // Days in a row with some focus, ending today (or yesterday, so an unstarted today doesn't break it).
         let streak = focus.dropFirst(focus[0] >= 60 ? 0 : 1).prefix { $0 >= 60 }.count
         if focus[0] < 60, streak >= 2 { return .keepStreak(streak) }
-
         let thisWeek = week(0), lastWeek = week(1)
         if thisWeek > lastWeek, thisWeek >= 3600 {
             // The most recent earlier week that matched or beat this one.
@@ -284,13 +255,11 @@ struct HistoryData {
                 return .bestWeekYet
             }
         }
-
         let best = focus.reduce(into: (best: 0, run: 0)) { acc, seconds in
             acc.run = seconds >= 60 ? acc.run + 1 : 0
             acc.best = max(acc.best, acc.run)
         }.best
         if streak >= 3, best > streak, best - streak <= 3 { return .nearStreakRecord(left: best - streak + 1, best: best) }
-
         if lastWeek >= 3600 {
             let change = Int(((thisWeek - lastWeek) / lastWeek * 100).rounded())
             if abs(change) >= 10 { return .versusLastWeek(up: change > 0, percent: abs(change)) }
@@ -303,7 +272,6 @@ struct HistoryData {
 @MainActor
 enum HistoryWindow {
     private static var window: NSWindow?
-
     static func show() {
         // Fresh data each time it's opened.
         let controller = NSHostingController(rootView: HistoryView(stats: TimerModel.live?.stats ?? StatsStore()))

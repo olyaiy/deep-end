@@ -2,14 +2,9 @@ import AppKit
 import Darwin
 
 // Lets AI agents (Claude Code, the Claude app, Codex, any MCP client) run Deep End.
-//
 //   agent ──stdio──▶ deepend-mcp (this binary, see MCPBridge) ──Unix socket──▶ AgentControlServer
-//
-// The bridge only relays lines; the app answers the whole protocol, so the tool list
-// and every handler live in one place. The socket sits in the user's Application
-// Support folder with 0600 permissions and only answers processes running as the
-// same user. Nothing listens on the network.
-
+// The bridge only relays lines; the app answers the whole protocol, so tools live in one place.
+// Security: the socket is in Application Support, 0600, answers only the same user; nothing listens on the network.
 enum AgentPaths {
     static let bridgeName = "deepend-mcp"
     static var support: URL {
@@ -19,8 +14,7 @@ enum AgentPaths {
         return dir
     }
     static var socket: URL { support.appendingPathComponent("control.sock") }
-    /// A stable path agents are configured with. It points at the bridge inside
-    /// whichever copy of the app ran last, so configs survive the app moving.
+    /// Stable path agents are configured with: links to the last-run app's bridge, so configs survive the app moving.
     static var command: URL { support.appendingPathComponent(bridgeName) }
     static var bundledBridge: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/\(bridgeName)") }
 
@@ -37,9 +31,7 @@ enum AgentPaths {
 struct LineSocket {
     let fd: Int32
     private var buffer = Data()
-
     init(fd: Int32) { self.fd = fd }
-
     private static func address(_ path: String) -> sockaddr_un? {
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -99,7 +91,6 @@ struct LineSocket {
 }
 
 // MARK: The app's side
-
 enum AgentControlServer {
     static func start() {
         guard let listener = LineSocket.listen(path: AgentPaths.socket.path) else { return }
@@ -126,10 +117,8 @@ enum AgentControlServer {
 }
 
 // MARK: The bridge agents launch
-
-/// `deepend-mcp`: the MCP server agents run (stdio, newline-delimited JSON-RPC).
-/// It relays each request to the running app, starting it in the background if
-/// needed. Logs go to stderr; stdout carries nothing but protocol messages.
+/// `deepend-mcp`: the stdio MCP server agents run; relays each request to the app, starting it if needed.
+/// Logs go to stderr; stdout carries nothing but protocol messages.
 enum MCPBridge {
     static func run() -> Never {
         setvbuf(stdout, nil, _IONBF, 0)
@@ -153,9 +142,7 @@ enum MCPBridge {
                     app = nil
                 }
             }
-            if let answer {
-                FileHandle.standardOutput.write(answer + [0x0A])
-            } else {
+            if let answer { FileHandle.standardOutput.write(answer + [0x0A]) } else {
                 reply(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": "Deep End isn't running and couldn't be started. Open Deep End (it lives in the menu bar) and try again."]])
             }
         }
@@ -163,7 +150,6 @@ enum MCPBridge {
     }
 
     private static func log(_ message: String) { FileHandle.standardError.write(Data(("deepend-mcp: " + message + "\n").utf8)) }
-
     private static func reply(_ object: [String: Any]) {
         if let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) { FileHandle.standardOutput.write(data + [0x0A]) }
     }

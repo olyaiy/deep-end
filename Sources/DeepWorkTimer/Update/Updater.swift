@@ -2,72 +2,50 @@ import AppKit
 import CryptoKit
 import Observation
 
-/// Keeps Deep End up to date from the GitHub repo's releases.
-///
-/// Every few hours it asks GitHub for the latest release. A newer one is
-/// downloaded, its signature checked against the public key in Info.plist
-/// (release.sh signs each zip with the matching private key, so only a build
-/// you published can install itself), and swapped in over this copy. Then the
-/// app restarts into it the same way build.sh does (see Relaunch), so a running
-/// session carries on. Automatic installs wait until no session is running.
+/// Updates from GitHub releases every few hours. A newer zip's signature is checked against Info.plist's public key (release.sh
+/// signs it, so only a build you published installs); it's swapped in and relaunched (see Relaunch). Automatic installs wait for idle.
 @MainActor @Observable
 final class Updater {
     static let shared = Updater()
-
     enum Status: Equatable {
         case idle
         case checking
         case upToDate
         case downloading(String)
-        /// Downloaded and checked; installs once the session ends.
-        case waitingForSession(String)
+        case waitingForSession(String)  // downloaded and checked; installs once the session ends
         case installing(String)
         case failed(String)
     }
-
     private(set) var status: Status = .idle
     private(set) var lastChecked = UserDefaults.standard.object(forKey: lastCheckedKey) as? Date
-
     nonisolated static let repository = "olyaiy/deep-end"
-    static var currentVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    }
-
-    /// Updates need the signing key and a real app bundle to replace (not
-    /// `swift run` or the binary in .build).
+    static var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    /// Needs the signing key and a real app bundle to replace (not `swift run` or the binary in .build).
     static var canUpdate: Bool { publicKey != nil && Bundle.main.bundlePath.hasSuffix(".app") }
-
     var isBusy: Bool {
         switch status {
         case .checking, .downloading, .installing: true
         default: false
         }
     }
-
     private static let lastCheckedKey = "updateLastChecked"
     private static let checkInterval: TimeInterval = 6 * 60 * 60
     @ObservationIgnored private var pending: Staged?
     @ObservationIgnored private var timer: Timer?
-
     private struct Staged {
         let version: String
-        /// Holds "Deep End.app" and "Deep Work Focus.app", unpacked and verified.
-        let folder: URL
+        let folder: URL  // holds "Deep End.app" and "Deep Work Focus.app", unpacked and verified
     }
-
     private nonisolated static var publicKey: Curve25519.Signing.PublicKey? {
         guard let text = Bundle.main.object(forInfoDictionaryKey: "DEUpdatePublicKey") as? String,
               let raw = Data(base64Encoded: text) else { return nil }
         return try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
     }
-
-    /// GitHub's latest release, or another feed with the same shape for testing
-    /// (`defaults write com.olyaiy.DeepWorkTimer updateFeedURL http://…`).
+    /// GitHub's latest release, or a same-shaped feed for testing (`defaults write com.olyaiy.DeepWorkTimer updateFeedURL …`).
     private nonisolated static var feedURL: URL {
         if let custom = UserDefaults.standard.string(forKey: "updateFeedURL"), let url = URL(string: custom) { return url }
         return URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     }
-
     func start() {
         guard Self.canUpdate, timer == nil else { return }
         // Not right at launch: let the app settle (and an update's restart finish) first.
@@ -83,9 +61,7 @@ final class Updater {
         if let lastChecked, pending == nil, Date().timeIntervalSince(lastChecked) < Self.checkInterval { return }
         Task { pending != nil ? await installIfIdle() : await check() }
     }
-
-    /// Asks GitHub for a newer release and, if there is one, downloads and
-    /// installs it. Checking by hand installs right away, even mid-session.
+    /// Downloads and installs a newer release if there is one. Checking by hand installs right away, even mid-session.
     func check(byHand: Bool = false) async {
         guard Self.canUpdate, !isBusy else { return }
         if pending != nil { return await installIfIdle(byHand: byHand) }
@@ -110,16 +86,13 @@ final class Updater {
             let folder = try await Self.stage(zip: zip.url, signature: signature.url, version: version)
             pending = Staged(version: version, folder: folder)
             await installIfIdle(byHand: byHand)
-        } catch {
-            status = .failed((error as? UpdateError)?.message ?? error.localizedDescription)
-        }
+        } catch { status = .failed((error as? UpdateError)?.message ?? error.localizedDescription) }
     }
 
     private func markChecked() {
         lastChecked = Date()
         UserDefaults.standard.set(lastChecked, forKey: Self.lastCheckedKey)
     }
-
     private func installIfIdle(byHand: Bool = false) async {
         guard let pending else { return }
         if !byHand, let timer = TimerModel.live, timer.phase != .idle {
@@ -137,23 +110,16 @@ final class Updater {
     }
 
     // MARK: GitHub
-
     private struct Release: Decodable {
         let tagName: String
         let assets: [Asset]
         var version: String { tagName.hasPrefix("v") ? String(tagName.dropFirst()) : tagName }
-
         struct Asset: Decodable {
             let name: String
             let url: URL
-            enum CodingKeys: String, CodingKey {
-                case name, url = "browser_download_url"
-            }
+            enum CodingKeys: String, CodingKey { case name, url = "browser_download_url" }
         }
-
-        enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name", assets
-        }
+        enum CodingKeys: String, CodingKey { case tagName = "tag_name", assets }
     }
 
     private nonisolated static func latestRelease() async throws -> Release? {
@@ -178,35 +144,27 @@ final class Updater {
     }
 
     // MARK: Download and check
-
     private nonisolated static func stage(zip: URL, signature: URL, version: String) async throws -> URL {
         guard let key = publicKey else { throw UpdateError("This build can't verify updates.") }
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("DeepEndUpdate-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-
         let (download, zipResponse) = try await URLSession.shared.download(from: zip)
         let zipData = try Data(contentsOf: download)
         try? fm.removeItem(at: download)
         let (sigData, sigResponse) = try await URLSession.shared.data(from: signature)
         guard (zipResponse as? HTTPURLResponse)?.statusCode == 200,
-              (sigResponse as? HTTPURLResponse)?.statusCode == 200 else {
-            throw UpdateError("The download failed.")
-        }
-
+              (sigResponse as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError("The download failed.") }
         // Only a zip signed with the release key gets any further.
         let sigText = String(decoding: sigData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let sig = Data(base64Encoded: sigText), key.isValidSignature(sig, for: zipData) else {
             throw UpdateError("Version \(version) isn't signed by Deep End's release key, so it wasn't installed.")
         }
-
         let archive = dir.appendingPathComponent("update.zip")
         try zipData.write(to: archive)
         let unpacked = dir.appendingPathComponent("unpacked", isDirectory: true)
         try await run("/usr/bin/ditto", ["-x", "-k", archive.path, unpacked.path])
-
-        // The version inside must match the release, so an old signed zip can't
-        // be passed off as a new one to downgrade the app.
+        // The version inside must match the release, so an old signed zip can't be passed off as new to downgrade the app.
         let app = unpacked.appendingPathComponent("Deep End.app")
         let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
         guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
@@ -218,14 +176,10 @@ final class Updater {
     }
 
     // MARK: Install
-
-    /// Swaps the new app in over this one, and the Focus helper too if it
-    /// changed. Replacing the helper costs its Full Disk Access grant, so an
-    /// unchanged one is left alone (the same check as build.sh).
+    /// Swaps the new app in, and the Focus helper only if it changed (replacing it costs its Full Disk Access grant; as build.sh).
     private nonisolated static func install(from folder: URL) async throws {
         let installed = URL(fileURLWithPath: Bundle.main.bundlePath)
         try await replace(installed, with: folder.appendingPathComponent("Deep End.app"))
-
         let fm = FileManager.default
         let newHelper = folder.appendingPathComponent("Deep Work Focus.app")
         let helper = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Deep Work Focus.app")
@@ -239,8 +193,7 @@ final class Updater {
         try? fm.removeItem(at: folder.deletingLastPathComponent())
     }
 
-    /// Copies `new` next to `target`, then trades places, putting the old copy
-    /// back if the move fails. A running copy carries on until it restarts.
+    /// Copies `new` next to `target`, then trades places, putting the old copy back if the move fails.
     private nonisolated static func replace(_ target: URL, with new: URL) async throws {
         let fm = FileManager.default
         let parent = target.deletingLastPathComponent()
@@ -248,19 +201,14 @@ final class Updater {
         let outgoing = parent.appendingPathComponent(".\(target.lastPathComponent).old")
         try? fm.removeItem(at: incoming)
         try? fm.removeItem(at: outgoing)
-        do {
-            try await run("/usr/bin/ditto", [new.path, incoming.path])
-        } catch {
+        do { try await run("/usr/bin/ditto", [new.path, incoming.path]) } catch {
             throw UpdateError("Couldn't write to \(parent.path). Move Deep End somewhere you can change, like ~/Applications.")
         }
         // Downloaded by the app itself, so nothing should be quarantined; make sure.
         _ = try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", incoming.path])
-
         let exists = fm.fileExists(atPath: target.path)
         if exists { try fm.moveItem(at: target, to: outgoing) }
-        do {
-            try fm.moveItem(at: incoming, to: target)
-        } catch {
+        do { try fm.moveItem(at: incoming, to: target) } catch {
             if exists { try? fm.moveItem(at: outgoing, to: target) }
             throw error
         }

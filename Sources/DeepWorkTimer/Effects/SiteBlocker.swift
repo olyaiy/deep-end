@@ -1,7 +1,6 @@
 import AppKit
 import Observation
 
-/// A named group of sites you can block together.
 struct BlockCategory: Codable, Identifiable, Hashable {
     var id: String
     var name: String
@@ -14,8 +13,7 @@ struct BlockCategory: Codable, Identifiable, Hashable {
 struct BlockSettings: Codable {
     var enabled = true
     var enabledCategories: Set<String> = ["social", "video"]
-    /// Sites switched off inside an otherwise-enabled category.
-    var excludedDomains: Set<String> = []
+    var excludedDomains: Set<String> = []  // sites switched off inside an otherwise-enabled category
     var customSites: [String] = []
     var customCategories: [BlockCategory] = []
 }
@@ -38,21 +36,18 @@ extension BlockCategory {
               domains: ["espn.com", "theathletic.com", "nba.com", "nhl.com", "sportsnet.ca", "tsn.ca"]),
         .init(id: "chat", name: "Chat", symbol: "message.fill",
               domains: ["discord.com", "web.whatsapp.com", "messenger.com", "web.telegram.org"]),
-        // Web mail only: /etc/hosts can't touch the Mail app, and blocking all of
-        // icloud.com would break iCloud, so iCloud Mail isn't here.
+        // Web mail only: /etc/hosts can't touch the Mail app, and blocking icloud.com would break iCloud.
         .init(id: "mail", name: "Mail", symbol: "envelope.fill",
               domains: ["mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com",
                         "mail.yahoo.com", "mail.proton.me", "app.fastmail.com", "app.hey.com"]),
     ]
 }
 
-/// Blocks sites during focus sessions by writing them into a marked section of
-/// /etc/hosts. That needs root, so a tiny helper is installed once (with an
-/// admin password prompt) and a sudoers rule lets this user run just that helper.
+/// Blocks sites during sessions via a marked section of /etc/hosts. That needs root, so a tiny helper is installed
+/// once (admin password prompt) and a sudoers rule lets this user run just that helper.
 @MainActor @Observable
 final class SiteBlocker {
     static let shared = SiteBlocker()
-
     var settings: BlockSettings {
         didSet {
             if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
@@ -61,22 +56,18 @@ final class SiteBlocker {
     }
     private(set) var helperInstalled = false
     private(set) var lastError: String?
-
     nonisolated static let helperPath = "/usr/local/libexec/deepwork-block"
     private static let settingsKey = "block.settings", activeKey = "block.active"
     private var isBlocking: Bool { UserDefaults.standard.bool(forKey: Self.activeKey) }
-
     private init() {
         settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(BlockSettings.self, from: $0) } ?? BlockSettings()
         refreshHelperStatus()
     }
 
     // MARK: Derived
-
     var allCategories: [BlockCategory] { BlockCategory.builtIn + settings.customCategories }
     func isOn(_ category: BlockCategory) -> Bool { settings.enabledCategories.contains(category.id) }
     func activeCount(in category: BlockCategory) -> Int { category.domains.filter { !settings.excludedDomains.contains($0) }.count }
-
     /// Every site that will be blocked, as typed (without www./m. variants).
     var blockedSites: [String] {
         guard settings.enabled else { return [] }
@@ -84,38 +75,29 @@ final class SiteBlocker {
         let fromCategories = allCategories.filter(isOn).flatMap(\.domains).filter { !settings.excludedDomains.contains($0) }
         return (fromCategories + settings.customSites).filter { seen.insert($0).inserted }
     }
-
     /// Blocking will actually happen in a session: something's chosen and the helper is set up.
     var isLive: Bool { settings.enabled && helperInstalled && !blockedSites.isEmpty }
-
     /// With "Lock blocked sites" on, nothing can be unblocked until the running session ends.
     var isLocked: Bool { Pref.lockBlocklist.bool && TimerModel.live?.phase == .work }
 
     // MARK: Editing
-
     func toggle(_ category: BlockCategory) { settings.enabledCategories.formSymmetricDifference([category.id]) }
     func toggle(domain: String) { settings.excludedDomains.formSymmetricDifference([domain]) }
-
     /// Adds a site to your list (or to a custom category). Returns false if it isn't a valid domain.
     @discardableResult
     func add(site raw: String, to categoryID: String? = nil) -> Bool {
         guard let domain = Self.normalize(raw) else { return false }
         if let categoryID, let i = settings.customCategories.firstIndex(where: { $0.id == categoryID }) {
             if !settings.customCategories[i].domains.contains(domain) { settings.customCategories[i].domains.append(domain) }
-        } else if !settings.customSites.contains(domain) {
-            settings.customSites.append(domain)
-        }
+        } else if !settings.customSites.contains(domain) { settings.customSites.append(domain) }
         return true
     }
 
     func remove(site: String, from categoryID: String? = nil) {
         if let categoryID, let i = settings.customCategories.firstIndex(where: { $0.id == categoryID }) {
             settings.customCategories[i].domains.removeAll { $0 == site }
-        } else {
-            settings.customSites.removeAll { $0 == site }
-        }
+        } else { settings.customSites.removeAll { $0 == site } }
     }
-
     @discardableResult
     func addCategory(named name: String) -> BlockCategory? {
         let name = name.trimmingCharacters(in: .whitespaces)
@@ -130,7 +112,6 @@ final class SiteBlocker {
         settings.customCategories.removeAll { $0.id == category.id }
         settings.enabledCategories.remove(category.id)
     }
-
     /// "https://www.Reddit.com/r/foo" → "reddit.com". Nil if it doesn't look like a domain.
     nonisolated static func normalize(_ raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -142,7 +123,6 @@ final class SiteBlocker {
     }
 
     // MARK: Enforcement
-
     func apply() {
         UserDefaults.standard.set(true, forKey: Self.activeKey)
         let sites = blockedSites
@@ -157,7 +137,6 @@ final class SiteBlocker {
         UserDefaults.standard.set(false, forKey: Self.activeKey)
         if wasActive && helperInstalled { runHelper("clear", input: "") }
     }
-
     private func runHelper(_ command: String, input: String) {
         Task {
             do {
@@ -171,13 +150,11 @@ final class SiteBlocker {
     }
 
     // MARK: One-time setup
-
     func refreshHelperStatus() {
         helperInstalled = FileManager.default.isExecutableFile(atPath: Self.helperPath)
             && FileManager.default.fileExists(atPath: "/etc/sudoers.d/deepworktimer")
     }
-
-    /// Installs the helper and sudoers rule. macOS shows its own admin password prompt.
+    /// Installs the helper and sudoers rule; osascript shows the standard admin password prompt.
     func installHelper() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DeepWorkTimer", isDirectory: true)
@@ -190,7 +167,6 @@ final class SiteBlocker {
             lastError = "Couldn't prepare the installer."
             return
         }
-        // osascript shows the standard admin password prompt.
         let source = "do shell script \"/bin/sh \" & quoted form of \"\(installer.path)\" with administrator privileges"
         Task {
             var failed = false
@@ -222,9 +198,7 @@ final class SiteBlocker {
         rm -f "$rule"
         """
     }
-
-    /// Runs as root. Only ever writes "0.0.0.0 <domain>" lines between its own
-    /// markers, and only for strings that are valid domain names.
+    /// Runs as root. Only writes "0.0.0.0 <domain>" lines between its own markers, only for valid domain names.
     private static let helperScript = #"""
     #!/bin/bash
     # Deep Work Timer site blocker: deepwork-block apply|clear (domains on stdin for apply)

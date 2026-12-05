@@ -1,16 +1,10 @@
 import SwiftUI
 
-/// The menu bar item and its window. Built on NSStatusItem rather than
-/// SwiftUI's MenuBarExtra so the window can be opened from code (MenuBarExtra
-/// has no API for that), e.g. when a timer finishes.
-///
-/// Nothing here runs on a schedule while idle. During a phase the item wakes only
-/// when what it shows changes: each second if the time is shown, otherwise each
-/// time the ring moves a step.
+/// The menu bar item and its window. NSStatusItem rather than MenuBarExtra so the window can be opened from code
+/// (e.g. when a timer finishes). Idle, nothing runs; during a phase it wakes only when what it shows changes.
 @MainActor
 final class MenuBarController: NSObject {
     static private(set) var shared: MenuBarController?
-
     private let timer: TimerModel
     private let popover = PopoverState()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -19,9 +13,7 @@ final class MenuBarController: NSObject {
     private var ticker: Timer?
     private var prefs: PrefObserver?
     private var resizeObserver: Any?
-
     var isOpen: Bool { panel.isVisible }
-
     init(timer: TimerModel) {
         self.timer = timer
         let host = NSHostingController(rootView: PopoverHost(state: popover).environment(timer))
@@ -29,7 +21,6 @@ final class MenuBarController: NSObject {
         panel = MenuPanel(contentViewController: host)
         super.init()
         Self.shared = self
-
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(statusItemClicked)
@@ -46,9 +37,7 @@ final class MenuBarController: NSObject {
     }
 
     // MARK: Opening and closing
-
-    /// Shows the window. `focus: false` shows it without taking the keyboard
-    /// from whatever you're typing in (used when a timer finishes on its own).
+    /// `focus: false` shows it without taking the keyboard (used when a timer finishes on its own).
     func show(focus: Bool = true) {
         if !popover.isOpen {
             // The content only exists while the window is open; build it before placing the window.
@@ -59,9 +48,7 @@ final class MenuBarController: NSObject {
         if focus {
             NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
-        } else {
-            panel.orderFrontRegardless()
-        }
+        } else { panel.orderFrontRegardless() }
         statusItem.button?.highlight(true)
         MusicController.shared.refresh()
         guard clickMonitor == nil else { return }
@@ -90,13 +77,9 @@ final class MenuBarController: NSObject {
             statusItem.menu = menu
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
-        } else {
-            isOpen ? close() : show()
-        }
+        } else { isOpen ? close() : show() }
     }
-
     @objc private func openSettings() { SettingsWindow.show() }
-
     /// Just under the status item, kept on screen.
     private func position() {
         guard let buttonFrame = statusItem.button?.window?.frame,
@@ -107,13 +90,9 @@ final class MenuBarController: NSObject {
     }
 
     // MARK: Status item
-
     private func observeTimer() {
-        withObservationTracking { updateButton() } onChange: { [weak self] in
-            DispatchQueue.main.async { self?.observeTimer() }
-        }
+        withObservationTracking { updateButton() } onChange: { [weak self] in DispatchQueue.main.async { self?.observeTimer() } }
     }
-
     private func updateButton() {
         guard let button = statusItem.button else { return }
         ticker?.invalidate()
@@ -149,8 +128,7 @@ final class MenuBarController: NSObject {
     }
 }
 
-/// A borderless panel that can take keyboard input (for the task field and
-/// shortcuts) without making the app take over the screen.
+/// A borderless panel that takes keyboard input without making the app take over the screen.
 private final class MenuPanel: NSPanel {
     init(contentViewController: NSViewController) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -163,19 +141,14 @@ private final class MenuPanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     }
-
     override var canBecomeKey: Bool { true }
-
     /// Escape closes it, like a menu.
-    override func cancelOperation(_ sender: Any?) {
-        MainActor.assumeIsolated { MenuBarController.shared?.close() }
-    }
+    override func cancelOperation(_ sender: Any?) { MainActor.assumeIsolated { MenuBarController.shared?.close() } }
 }
 
-/// The popover's content, which only exists while it's open: a closed popover does no work at all.
+/// Only exists while the popover is open: a closed popover does no work at all.
 private struct PopoverHost: View {
     let state: PopoverState
-
     var body: some View {
         if state.isOpen {
             MenuContentView()
@@ -186,7 +159,6 @@ private struct PopoverHost: View {
     }
 }
 
-/// The frosted menu material behind the popover.
 private struct VisualEffectBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -195,20 +167,16 @@ private struct VisualEffectBackground: NSViewRepresentable {
         view.state = .active
         return view
     }
-
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-/// Template images for the menu bar: a small ring showing time remaining, each
-/// step drawn once and reused.
+/// Template images for the menu bar: a small ring showing time remaining, each step drawn once and reused.
 @MainActor
 enum MenuBarIcon {
     static let steps = 100
     private static var cache: [Int: NSImage] = [:]
     private static var idleImages: [Bool: NSImage] = [:]
-
     static func step(_ remaining: Double) -> Int { Int((remaining * Double(steps)).rounded()) }
-
     static func idle(breakWaiting: Bool) -> NSImage? {
         if let image = idleImages[breakWaiting] { return image }
         let image = NSImage(systemSymbolName: breakWaiting ? "cup.and.saucer" : "timer", accessibilityDescription: "Deep End")

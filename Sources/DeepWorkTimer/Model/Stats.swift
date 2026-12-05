@@ -9,17 +9,14 @@ struct DailyStats: Codable, Identifiable {
         var endedAt: Date
         var completed: Bool
     }
-
     var day: String
     var sessions = 0
     var focusSeconds: TimeInterval = 0
     var entries: [Entry] = []
     var id: String { day }
-
     init(day: String, sessions: Int = 0, focusSeconds: TimeInterval = 0, entries: [Entry] = []) {
         (self.day, self.sessions, self.focusSeconds, self.entries) = (day, sessions, focusSeconds, entries)
     }
-
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         day = try c.decode(String.self, forKey: .day)
@@ -33,9 +30,7 @@ struct DailyStats: Codable, Identifiable {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
-
     static func key(for date: Date) -> String { keyFormatter.string(from: date) }
-
     static func durationText(_ seconds: TimeInterval) -> String {
         let minutes = Int(seconds / 60)
         if minutes < 60 { return "\(minutes)m" }
@@ -48,9 +43,7 @@ struct DailyStats: Codable, Identifiable {
 final class StatsStore {
     private(set) var days: [String: DailyStats]
     private(set) var todayKey = DailyStats.key(for: Date())
-    /// A store made from given days (in tests) keeps changes in memory only.
-    private let persists: Bool
-
+    private let persists: Bool  // a store made from given days (in tests) keeps changes in memory only
     init(days: [String: DailyStats]? = nil) {
         persists = days == nil
         self.days = days ?? UserDefaults.standard.dictionaryRepresentation().reduce(into: [:]) { out, item in
@@ -59,9 +52,7 @@ final class StatsStore {
             out[stats.day] = stats
         }
     }
-
     var today: DailyStats { days[todayKey] ?? DailyStats(day: todayKey) }
-
     /// Returns true if the date moved on since the last call.
     @discardableResult
     func checkDay() -> Bool {
@@ -71,16 +62,13 @@ final class StatsStore {
         return true
     }
 
-    /// The day `offset` days before today.
     func day(_ offset: Int) -> DailyStats {
         let key = DailyStats.key(for: Calendar.current.date(byAdding: .day, value: -offset, to: Date()) ?? Date())
         return days[key] ?? DailyStats(day: key)
     }
-
     func record(_ entry: DailyStats.Entry) {
         update { $0.focusSeconds += entry.seconds; if entry.completed { $0.sessions += 1 }; $0.entries.append(entry) }
     }
-
     /// Takes back today's last entry (a finished session that's being carried on).
     func removeLast(seconds: TimeInterval, completed: Bool) {
         guard !today.entries.isEmpty else { return }
@@ -121,18 +109,13 @@ struct RecentTitle: Equatable {
     var lastUsed: Date
 }
 
-/// Today laid out against the daily goal, one segment per session: what you've
-/// done (each as long as it actually was), the one running, and what's still
-/// needed at your current session length.
+/// Today against the daily goal, one segment per session: done (at its real length), running, and still needed.
 struct SessionPlan: Equatable {
     enum Kind: Equatable { case done(completed: Bool), current(progress: Double), next, planned }
-
     struct Segment: Equatable {
         var seconds: TimeInterval
         var kind: Kind
-        /// The session's name, for done and running segments.
-        var title = ""
-
+        var title = ""  // for done and running segments
         /// What a dot stands for, as (name, detail): "Reading", "50m".
         func describe(index: Int) -> (name: String, detail: String) {
             let name = title.trimmingCharacters(in: .whitespaces), length = DailyStats.durationText(seconds)
@@ -144,11 +127,8 @@ struct SessionPlan: Equatable {
             }
         }
     }
-
     var segments: [Segment]
-    /// Planned segments are capped so a long goal with short sessions stays readable.
-    static let maxPlanned = 12
-
+    static let maxPlanned = 12  // keeps a long goal with short sessions readable
     init(done: [DailyStats.Entry], current: (length: TimeInterval, elapsed: TimeInterval, title: String)?,
          sessionLength: TimeInterval, goal: TimeInterval) {
         segments = done.map { Segment(seconds: $0.seconds, kind: .done(completed: $0.completed), title: $0.intention) }
@@ -158,8 +138,7 @@ struct SessionPlan: Equatable {
             used += current.length
         }
         var remaining = max(0, goal - used)
-        // Leftovers under a minute aren't worth a segment.
-        guard remaining >= 60, sessionLength > 0 else { return }
+        guard remaining >= 60, sessionLength > 0 else { return }  // leftovers under a minute aren't worth a segment
         var length = sessionLength
         if (remaining / length).rounded(.up) > Double(Self.maxPlanned) { length = remaining / Double(Self.maxPlanned) }
         var first = current == nil
@@ -170,6 +149,5 @@ struct SessionPlan: Equatable {
             remaining -= piece
         }
     }
-
     var doneCount: Int { segments.filter { if case .done = $0.kind { true } else { false } }.count }
 }

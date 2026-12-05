@@ -1,15 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Connects Deep End's MCP server to the agents on this Mac. Each one's config is
-/// only touched when you click Connect or Remove in Settings.
+/// Connects Deep End's MCP server to local agents. A config is only touched on Connect or Remove.
 @MainActor
 enum AgentClient: String, CaseIterable, Identifiable {
     case claudeCode, claudeApp, codex
     nonisolated var id: String { rawValue }
-
     enum Status: Equatable { case notInstalled, notConnected, connected }
-
     static let serverName = "deep-end"
     private static let home = FileManager.default.homeDirectoryForCurrentUser
 
@@ -86,7 +83,6 @@ enum AgentClient: String, CaseIterable, Identifiable {
     }
 
     // MARK: Locations
-
     private static var claudeCLI: URL? {
         let candidates = [".local/bin/claude", ".claude/local/claude"].map { home.appendingPathComponent($0).path }
             + ["/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
@@ -97,9 +93,7 @@ enum AgentClient: String, CaseIterable, Identifiable {
     private static var codexDir: URL { home.appendingPathComponent(".codex") }
     private static var codexConfig: URL { codexDir.appendingPathComponent("config.toml") }
     private static var codexHeader: String { "[mcp_servers.\(serverName)]" }
-
     // MARK: Helpers
-
     /// Runs the Claude Code CLI off the main thread. Returns an error message, or nil.
     private static func claude(_ cli: URL, _ args: [String]) async -> String? {
         do { try await Shell.run(cli.path, args); return nil } catch let error as Shell.Failure {
@@ -111,7 +105,6 @@ enum AgentClient: String, CaseIterable, Identifiable {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
-
     private static func writeJSON(_ object: [String: Any], to url: URL) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else { return "Couldn't write \(url.lastPathComponent)." }
@@ -122,16 +115,12 @@ enum AgentClient: String, CaseIterable, Identifiable {
     private static func write(_ text: String, to url: URL) -> String? {
         let fm = FileManager.default
         let backup = url.appendingPathExtension("before-deep-end")
-        if fm.fileExists(atPath: url.path) && !fm.fileExists(atPath: backup.path) {
-            try? fm.copyItem(at: url, to: backup)
-        }
+        if fm.fileExists(atPath: url.path) && !fm.fileExists(atPath: backup.path) { try? fm.copyItem(at: url, to: backup) }
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try text.write(to: url, atomically: true, encoding: .utf8)
             return nil
-        } catch {
-            return "Couldn't write \(url.lastPathComponent): \(error.localizedDescription)"
-        }
+        } catch { return "Couldn't write \(url.lastPathComponent): \(error.localizedDescription)" }
     }
 
     /// Drops the `[mcp_servers.deep-end]` table (up to the next table header).
@@ -146,13 +135,11 @@ enum AgentClient: String, CaseIterable, Identifiable {
         while text.hasSuffix("\n\n\n") { text.removeLast() }
         return text
     }
-
     private static func tomlString(_ s: String) -> String {
         "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     // MARK: Copyable setup
-
     static var setupPrompt: String {
         let path = AgentPaths.command.path
         return """
@@ -174,7 +161,6 @@ enum AgentClient: String, CaseIterable, Identifiable {
         Then call the get_status tool to check it works, and tell me what Deep End is doing.
         """
     }
-
     static var configJSON: String {
         let path = AgentPaths.command.path.replacingOccurrences(of: "\"", with: "\\\"")
         return """
@@ -187,12 +173,10 @@ enum AgentClient: String, CaseIterable, Identifiable {
     }
 }
 
-/// Each agent's icon: the real app's when it's installed (the Claude app), otherwise
-/// the one bundled in Resources/AgentIcons.
+/// Each agent's icon: the installed app's (the Claude app), otherwise the one in Resources/AgentIcons.
 private struct AgentIcon: View {
     let client: AgentClient
     private static var cache: [AgentClient: NSImage] = [:]
-
     var body: some View {
         Group {
             if client == .codex, let image = Self.image(for: client) {
@@ -207,16 +191,13 @@ private struct AgentIcon: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.fill)
             }
         }
-        .frame(width: 26, height: 26)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .accessibilityHidden(true)
+        .frame(width: 26, height: 26).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).accessibilityHidden(true)
     }
 
     private static func image(for client: AgentClient) -> NSImage? {
         if let cached = cache[client] { return cached }
         var image: NSImage?
-        if client == .claudeApp,
-           let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") {
+        if client == .claudeApp, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop") {
             image = NSWorkspace.shared.icon(forFile: url.path)
         }
         if image == nil {
@@ -234,13 +215,10 @@ private struct AgentIcon: View {
 /// Settings › AI agents.
 struct AgentsSection: View {
     @Local private var model = AgentsModel()
-
     var body: some View {
         Section {
             ForEach(AgentClient.allCases) { client in
-                LabeledContent {
-                    row(client)
-                } label: {
+                LabeledContent { row(client) } label: {
                     HStack(spacing: 10) {
                         AgentIcon(client: client)
                         VStack(alignment: .leading, spacing: 1) {
@@ -259,9 +237,7 @@ struct AgentsSection: View {
             if let message = model.message {
                 Text(message).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-        } header: {
-            Text("AI agents")
-        } footer: {
+        } header: { Text("AI agents") } footer: {
             Text("Lets Claude, Codex and other agents run Deep End for you: start and end sessions, change what's blocked, read your history, adjust settings. It runs on this Mac only.")
                 .foregroundStyle(.secondary)
         }
@@ -272,10 +248,8 @@ struct AgentsSection: View {
     @ViewBuilder
     private func row(_ client: AgentClient) -> some View {
         switch model.statuses[client] ?? .notInstalled {
-        case .notInstalled:
-            Text("Not installed").foregroundStyle(.secondary)
-        case .notConnected:
-            Button("Connect") { model.connect(client) }
+        case .notInstalled: Text("Not installed").foregroundStyle(.secondary)
+        case .notConnected: Button("Connect") { model.connect(client) }
         case .connected:
             HStack(spacing: 8) {
                 Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -290,26 +264,16 @@ final class AgentsModel {
     var statuses: [AgentClient: AgentClient.Status] = [:]
     var message: String?
     var copied: String?
-
-    func refresh() {
-        statuses = Dictionary(uniqueKeysWithValues: AgentClient.allCases.map { ($0, $0.status) })
-    }
-
+    func refresh() { statuses = Dictionary(uniqueKeysWithValues: AgentClient.allCases.map { ($0, $0.status) }) }
     func connect(_ client: AgentClient) {
         AgentPaths.refreshCommandLink()
         Task { message = await client.connect(); refresh() }
     }
-
-    func disconnect(_ client: AgentClient) {
-        Task { message = await client.disconnect(); refresh() }
-    }
-
+    func disconnect(_ client: AgentClient) { Task { message = await client.disconnect(); refresh() } }
     func copy(_ text: String, as kind: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         copied = kind
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            if self?.copied == kind { self?.copied = nil }
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in if self?.copied == kind { self?.copied = nil } }
     }
 }

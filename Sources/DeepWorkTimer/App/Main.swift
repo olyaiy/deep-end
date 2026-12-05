@@ -1,7 +1,6 @@
 import AppKit
 
-// A plain AppKit app: the menu bar item is an NSStatusItem (see MenuBarController),
-// which SwiftUI's App lifecycle would only get in the way of.
+// Plain AppKit: the menu bar item is an NSStatusItem, which SwiftUI's App lifecycle would only get in the way of.
 @main
 enum Main {
     static func main() {
@@ -22,11 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signals: [DispatchSourceSignal] = []
     private var timer: TimerModel?
     private var menuBar: MenuBarController?
-    /// Opened at login rather than by you.
     private var launchedAtLogin = false
-
-    // Take URL events directly (application(_:open:) isn't reliably called for
-    // a menu bar app with no windows).
+    // Take URL events directly (application(_:open:) isn't reliably called for a windowless menu bar app).
     func applicationWillFinishLaunching(_ notification: Notification) {
         let launch = NSAppleEventManager.shared().currentAppleEvent
         launchedAtLogin = launch?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
@@ -35,45 +31,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Only one copy runs a session. A second one (opened twice, or by a link
-        // while the app restarts) leaves without touching anything: exit() skips
-        // the cleanup that would end the other copy's session.
+        // Only one copy runs a session; a second leaves at once: exit() skips the cleanup that would end the other's session.
         if let id = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) { exit(0) }
         MainActor.assumeIsolated {
             Appearance.apply()
             let timer = TimerModel()
             let menuBar = MenuBarController(timer: timer)
-            // Pop the window open when a phase ends, without stealing the keyboard.
-            timer.onPhaseEnded = { [weak menuBar] in menuBar?.show(focus: false) }
+            timer.onPhaseEnded = { [weak menuBar] in menuBar?.show(focus: false) }  // without stealing the keyboard
             (self.timer, self.menuBar) = (timer, menuBar)
             FocusController.shared.refresh()
-            // Carry on a session from before an update (or a crash); otherwise clean
-            // up anything left on. This runs once macOS has reported the displays.
+            // Carry on a session from before an update or crash, else clean up (runs once macOS has reported the displays).
             timer.restoreSession() ? SessionEffects.resume() : SessionEffects.revert()
             SessionEffects.watchSettings()
             AgentPaths.refreshCommandLink()
             AgentControlServer.start()
             Updater.shared.start()
-            // Starts listening for Spotify's playback changes.
-            MusicController.shared.refresh()
+            MusicController.shared.refresh()  // starts listening for Spotify's playback changes
             Task.detached(priority: .background) { _ = DefaultWallpaper.url() }
-
-            // Opening the app yourself shows its window, so it's clear where it went: not at
-            // login, not when restarted for an update, a deepwork:// link or an agent.
+            // Opening the app yourself shows its window: not at login, an update restart, a deepwork:// link or an agent.
             let isDefault = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
             let args = CommandLine.arguments
             if isDefault, !launchedAtLogin, !args.contains(Relaunch.argument), !args.contains("--from-agent") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak menuBar] in menuBar?.show() }
             }
         }
-
         // A display that was unplugged mid-session gets its wallpaper back when it returns.
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { if TimerModel.live?.phase != .work { FocusAndWallpaper.restoreWallpapers() } }
         }
-        // `kill` (SIGTERM) skips applicationWillTerminate, so clean up anyway.
-        // SIGUSR1 is build.sh asking to swap in a new build (see Relaunch).
+        // `kill` (SIGTERM) skips applicationWillTerminate, so clean up anyway. SIGUSR1 is build.sh swapping in a new build.
         onSignal(SIGTERM) { Self.endSession(); exit(0) }
         onSignal(SIGUSR1) { Relaunch.now() }
     }
@@ -85,23 +72,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.resume()
         signals.append(source)
     }
-
     @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let string = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: string) else { return }
         MainActor.assumeIsolated { URLCommands.handle(url) }
     }
-
     /// Opening the app again while it runs (Spotlight, Finder, the Dock) shows its window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         MainActor.assumeIsolated { MenuBarController.shared?.show() }
         return false
     }
-
     /// Quitting ends a session (an update hands it over instead; see Relaunch).
-    func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated { Self.endSession() }
-    }
-
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { Self.endSession() } }
     @MainActor
     private static func endSession() {
         TimerModel.live?.stop()
@@ -110,10 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// `deepwork://` commands, for Shortcuts, Raycast, Alfred, or `open` in a terminal:
-///   deepwork://start?minutes=50&intent=Write%20docs   deepwork://toggle
-///   deepwork://pause   deepwork://resume   deepwork://stop   deepwork://skip
-///   deepwork://add?minutes=5   deepwork://subtract?minutes=5   deepwork://open
+/// `deepwork://` commands: start?minutes=50&intent=…, toggle, pause, resume, stop, skip, add/subtract?minutes=5, open.
 @MainActor
 enum URLCommands {
     static func handle(_ url: URL) {
@@ -137,26 +115,19 @@ enum URLCommands {
     }
 }
 
-/// Restarts the app into whatever build is installed, without interrupting a
-/// session. build.sh swaps the new bundle in, then sends SIGUSR1 (or open
-/// deepwork://relaunch by hand): this saves the timer, quits without undoing
-/// anything (sites stay blocked, Focus stays on), and reopens the app, which
-/// picks the session back up from the saved end date (TimerModel.restoreSession).
+/// Restarts into the installed build without interrupting a session (build.sh sends SIGUSR1, or deepwork://relaunch):
+/// saves the timer, quits without undoing anything, and reopens; the new app resumes from the saved end date.
 @MainActor
 enum Relaunch {
-    /// Tells the reopened app it was restarted, not opened by you.
-    static let argument = "--relaunched"
-
+    static let argument = "--relaunched"  // tells the reopened app it was restarted, not opened by you
     static func now() {
         TimerModel.live?.persist()
         UserDefaults.standard.synchronize()
-        // A detached helper waits for this process to exit, then opens the app again.
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", "while /bin/kill -0 \(getpid()) 2>/dev/null; do sleep 0.1; done; /usr/bin/open \"$0\" --args \(argument)",
                              Bundle.main.bundlePath]
         try? process.run()
-        // exit() skips applicationWillTerminate, so the session isn't ended.
-        exit(0)
+        exit(0)  // skips applicationWillTerminate, so the session isn't ended
     }
 }

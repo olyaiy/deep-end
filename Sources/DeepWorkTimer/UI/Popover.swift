@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The popover's UI state. It lives outside the views (which only exist while the
-/// popover is open), so an edit in progress is kept when the popover closes.
+/// The popover's UI state. Lives outside the views (which exist only while open) so an edit in progress survives closing.
 @MainActor @Observable
 final class PopoverState {
     var isOpen = false
@@ -9,7 +8,6 @@ final class PopoverState {
     var timeDraft = ""
     var editingTitle = false
     var titleDraft = ""
-    /// Recent names to suggest while renaming, and the one picked with the arrow keys.
     var recents: [RecentTitle] = []
     var selected: Int?
     /// "End" was clicked: the buttons ask to confirm before the session is cut short.
@@ -17,8 +15,6 @@ final class PopoverState {
     var blocklistShown = false
     var quickSettingsShown = false
     var historyShown = false
-    /// The session dot under the pointer, whether the pointer is on the row of dots
-    /// (or its − / +), and whether it's anywhere over the footer.
     var hoveredDot: Int?
     var dotsHovered = false
     var footerHovered = false
@@ -28,9 +24,7 @@ final class PopoverState {
     /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
     var editingText: Bool { editingTime || editingTitle }
 
-    func willClose(timer: TimerModel) {
-        if editingTitle { commitTitle(timer) }
-    }
+    func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) } }
 
     func beginTitleEdit(_ timer: TimerModel) {
         titleDraft = timer.intention
@@ -80,9 +74,7 @@ struct Presentation {
     var editable: Bool { (phase == .idle && !breakReady) || phase == .work }
 }
 
-/// The menu bar popover: the dial on the left, three rows on the right (title,
-/// status, buttons). Every state keeps the same rows so Start turns into Pause
-/// in place without the layout jumping.
+/// The menu bar popover: dial on the left, title/status/buttons on the right. Every state keeps the same rows so nothing jumps.
 struct MenuContentView: View {
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
@@ -101,22 +93,16 @@ struct MenuContentView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.leading, 20)
-            .padding(.trailing, 14)
-            .padding(.top, 20)
-            .padding(.bottom, 16)
+            .padding(.leading, 20).padding(.trailing, 14).padding(.top, 20).padding(.bottom, 16)
             Divider().opacity(0.6)
             FooterView()
         }
         .frame(width: 420)
-        // The menu bar window is translucent; in light mode a dark wallpaper (like the
-        // focus one) shows through as murky grey. A mostly-white layer keeps contrast crisp.
+        // The translucent menu bar window lets a dark wallpaper show through as murky grey in light mode.
         .background(colorScheme == .light ? Color.white.opacity(0.86) : .clear)
         .overlay(alignment: .topTrailing) { SettingsButton().padding(8) }
         .tint(Theme.red)
-        .animation(Theme.morph, value: p.phase)
-        .animation(Theme.morph, value: p.paused)
-        .animation(Theme.morph, value: ui.confirmEnd)
+        .animation(Theme.morph, value: p.phase).animation(Theme.morph, value: p.paused).animation(Theme.morph, value: ui.confirmEnd)
         .onChange(of: p.phase) { ui.confirmEnd = false; ui.editingTime = false; ui.editingTitle = false }
         .background { HiddenShortcuts(p: p) }
         // A click anywhere that isn't a control ends editing (and keeps what was typed).
@@ -137,10 +123,8 @@ struct MenuContentView: View {
 private struct DialView: View {
     let p: Presentation
     static let size: CGFloat = 148
-    /// Focus time is shown on a fixed 120-minute face, like a kitchen timer, so the dial
-    /// you set is the dial that drains. Breaks fill the whole face.
+    /// A fixed 120-minute face, like a kitchen timer, so the dial you set is the dial that drains.
     static let minutes = Double(Pref.maxWorkMinutes)
-
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
     @AppStorage(.workMinutes) private var workMinutes: Int
@@ -154,19 +138,13 @@ private struct DialView: View {
                 // While running, the knob only shows on hover so the dial doesn't look like a slider.
                 TimerRing(fraction: fraction(remaining, now), tint: p.accent, onDrag: dragAction,
                           dragThreshold: p.phase == .idle ? 0 : 4, knobOnHover: p.phase == .work)
-                    .opacity(p.paused ? 0.5 : 1)
-                    .animation(.interactiveSpring, value: workMinutes)
+                    .opacity(p.paused ? 0.5 : 1).animation(.interactiveSpring, value: workMinutes)
                 VStack(spacing: 4) {
                     if ui.editingTime { timeField } else { timeLabel(timeText(remaining)) }
                     let caption = ui.editingTime ? "Minutes · ↩" : caption(remaining, now)
                     Text(caption)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .tracking(0.3)
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: caption)
-                        .allowsHitTesting(false)
+                        .font(.system(size: 10.5, weight: .semibold)).monospacedDigit().foregroundStyle(.secondary).tracking(0.3)
+                        .contentTransition(.numericText()).animation(.snappy, value: caption).allowsHitTesting(false)
                 }
             }
         }
@@ -205,7 +183,7 @@ private struct DialView: View {
         return TimerModel.format(p.phase == .idle ? TimeInterval(workMinutes * 60) : remaining)
     }
 
-    /// Under the time: when it ends. Before a session, when it would end if you started now.
+    /// When it ends; before a session, when it would end if started now.
     private func caption(_ remaining: TimeInterval, _ now: Date) -> String {
         let end = now.addingTimeInterval(p.phase == .idle ? TimeInterval(workMinutes * 60) : remaining).formatted(date: .omitted, time: .shortened)
         switch p.phase {
@@ -215,43 +193,31 @@ private struct DialView: View {
         }
     }
 
-    /// The time. Hovering shows it can be edited; clicking turns it into a field.
     private func timeLabel(_ text: String) -> some View {
         Hoverable { hovered in
             let highlight = hovered && p.editable
             Text(text)
                 // h:mm:ss needs a smaller size to fit inside the ticks.
-                .font(.system(size: text.count > 5 ? 27 : 34, weight: .light))
-                .monospacedDigit()
-                .contentTransition(.numericText(countsDown: p.phase != .idle))
-                .animation(.snappy, value: text)
-                .opacity(p.paused ? 0.4 : 1)
-                .padding(.horizontal, 6)
+                .font(.system(size: text.count > 5 ? 27 : 34, weight: .light)).monospacedDigit()
+                .contentTransition(.numericText(countsDown: p.phase != .idle)).animation(.snappy, value: text)
+                .opacity(p.paused ? 0.4 : 1).padding(.horizontal, 6)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(highlight ? Theme.fill : .clear))
-                // A short underline, like an editable field.
                 .overlay(alignment: .bottom) {
                     Capsule().fill(p.accent.opacity(highlight ? 0.7 : 0)).frame(width: highlight ? 28 : 0, height: 2).offset(y: 1)
                 }
-                .contentShape(Rectangle())
-                .pointerStyle(p.editable ? .horizontalText : nil)
-                .onTapGesture { if p.editable { beginEdit() } }
-                .help(p.editable ? "Click to type a time" : "")
+                .contentShape(Rectangle()).pointerStyle(p.editable ? .horizontalText : nil)
+                .onTapGesture { if p.editable { beginEdit() } }.help(p.editable ? "Click to type a time" : "")
         }
     }
 
     private var timeField: some View {
         @Bindable var ui = ui
         return TextField("", text: $ui.timeDraft)
-            .textFieldStyle(.plain)
-            .font(.system(size: 34, weight: .light))
-            .monospacedDigit()
-            .multilineTextAlignment(.center)
-            .frame(width: 96)
-            .padding(.horizontal, 6)
+            .textFieldStyle(.plain).font(.system(size: 34, weight: .light)).monospacedDigit()
+            .multilineTextAlignment(.center).frame(width: 96).padding(.horizontal, 6)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fill)
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.accent.opacity(0.6), lineWidth: 1.5)))
-            .focused($fieldFocused)
-            .onSubmit(commit)
+            .focused($fieldFocused).onSubmit(commit)
             .onExitCommand { ui.editingTime = false }
             .onChange(of: fieldFocused) { _, focused in if !focused && ui.editingTime { commit() } }
     }
@@ -289,20 +255,13 @@ private struct TitleView: View {
                 }
             } else if p.breakReady {
                 Text(BreakTip.text(timer))
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
+                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).contentTransition(.opacity)
             }
         }
     }
 
-    private func titleText(size: CGFloat) -> some View {
-        Text(p.title).font(.system(size: size, weight: .bold)).lineLimit(1)
-    }
+    private func titleText(size: CGFloat) -> some View { Text(p.title).font(.system(size: size, weight: .bold)).lineLimit(1) }
 
-    /// The session name. Hovering shows it can be renamed and a click edits it.
     private var label: some View {
         Hoverable { hovered in
             let highlight = hovered && p.editable
@@ -318,12 +277,9 @@ private struct TitleView: View {
                     Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).transition(.opacity)
                 }
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 6).padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(highlight ? Theme.fill : .clear))
-            .padding(.horizontal, -6)
-            .contentShape(Rectangle())
-            .pointerStyle(p.editable ? .horizontalText : nil)
+            .padding(.horizontal, -6).contentShape(Rectangle()).pointerStyle(p.editable ? .horizontalText : nil)
             .onTapGesture {
                 guard p.editable else { return }
                 ui.beginTitleEdit(timer)
@@ -337,15 +293,10 @@ private struct TitleView: View {
         @Bindable var ui = ui
         let suggestions = ui.suggestions
         return TextField("What are you working on?", text: $ui.titleDraft)
-            .textFieldStyle(.plain)
-            .font(.system(size: 17, weight: .bold))
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .frame(height: 28)
+            .textFieldStyle(.plain).font(.system(size: 17, weight: .bold)).lineLimit(1).padding(.horizontal, 6).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.fill)
                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.accent.opacity(0.6), lineWidth: 1.5)))
-            .padding(.horizontal, -6)
-            .focused($fieldFocused)
+            .padding(.horizontal, -6).focused($fieldFocused)
             .onSubmit {
                 if let pick = suggestions[safe: ui.selected ?? -1] { ui.titleDraft = pick.title }
                 ui.commitTitle(timer)
@@ -363,9 +314,7 @@ private struct TitleView: View {
             }
             .overlay(alignment: .topLeading) {
                 if !suggestions.isEmpty {
-                    SuggestionsMenu(items: suggestions)
-                        .offset(x: -6, y: 32)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    SuggestionsMenu(items: suggestions).offset(x: -6, y: 32).transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
     }
@@ -376,7 +325,7 @@ private struct TitleView: View {
     }
 }
 
-/// A small menu of recent names under the field, like a search field's completions.
+/// Recent names under the field, like a search field's completions.
 private struct SuggestionsMenu: View {
     let items: [RecentTitle]
     @Environment(TimerModel.self) private var timer
@@ -385,11 +334,8 @@ private struct SuggestionsMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Recent")
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.tertiary)
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
-                .padding(.bottom, 2)
+                .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
+                .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 2)
             ForEach(Array(items.enumerated()), id: \.element.title) { index, item in
                 Hoverable { hovered in
                     let selected = ui.selected == index || (ui.selected == nil && hovered)
@@ -401,13 +347,10 @@ private struct SuggestionsMenu: View {
                             Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.tail)
                             Spacer(minLength: 8)
                             Text(DailyStats.durationText(item.seconds))
-                                .font(.system(size: 11))
-                                .monospacedDigit()
-                                .foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+                                .font(.system(size: 11)).monospacedDigit().foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
                         }
                         .foregroundStyle(selected ? Color.white : Color.primary)
-                        .padding(.horizontal, 8)
-                        .frame(height: 26)
+                        .padding(.horizontal, 8).frame(height: 26)
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Color.accentColor : .clear))
                         .contentShape(Rectangle())
                     }
@@ -415,12 +358,10 @@ private struct SuggestionsMenu: View {
                 }
             }
         }
-        .padding(4)
-        .frame(width: 222, alignment: .leading)
+        .padding(4).frame(width: 222, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-        .tint(.blue)
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 4).tint(.blue)
     }
 }
 
@@ -428,7 +369,6 @@ private struct SuggestionsMenu: View {
 private struct BreakTip: View {
     let accent: Color
     @Environment(TimerModel.self) private var timer
-
     static func text(_ timer: TimerModel) -> String {
         let tips = ["Stand up and stretch.", "Look at something far away.", "Refill your water.", "Step outside for a minute.", "Close your eyes and breathe."]
         return tips[timer.stats.today.entries.count % tips.count]
@@ -440,18 +380,13 @@ private struct BreakTip: View {
             Text(Self.text(timer)).lineLimit(1)
             Spacer(minLength: 6)
         }
-        .font(.system(size: 12))
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .background(Capsule().fill(Theme.fill))
-        .transition(.opacity)
+        .font(.system(size: 12)).padding(.horizontal, 12).frame(height: 32).background(Capsule().fill(Theme.fill)).transition(.opacity)
     }
 }
 
 // MARK: Buttons
 
-/// Start, which morphs into Pause/Resume (or Skip on a break), "+N min ▾" and End.
-/// End asks first during a session, so a stray click doesn't cut it short.
+/// Start (morphing into Pause/Resume or Skip), "+N min ▾" and End. End asks first so a stray click doesn't cut a session short.
 private struct ActionsView: View {
     let p: Presentation
     @Environment(TimerModel.self) private var timer
@@ -483,8 +418,7 @@ private struct ActionsView: View {
                     GlassButton(prominent: p.phase != .work || p.paused, tint: p.phase.isBreak || p.breakReady ? Theme.green : nil,
                                 height: 30, horizontalPadding: p.phase == .work ? 12 : 14, glassID: "primary", namespace: glass, action: primary) {
                         Label(p.primaryTitle, systemImage: p.primarySymbol)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .contentTransition(.symbolEffect(.replace))
+                            .font(.system(size: 12.5, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                     }
                     .keyboardShortcut(ui.editingText ? nil : p.phase == .idle ? .defaultAction : p.phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
                     .help(p.primaryHelp)
@@ -518,21 +452,15 @@ private struct ActionsView: View {
         Hoverable { hovered in
             Button(action: action) {
                 Text("End")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(hovered ? .primary : .secondary)
-                    .padding(.horizontal, 3)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(hovered ? .primary : .secondary)
+                    .padding(.horizontal, 3).frame(height: 30).contentShape(Rectangle())
             }
-            .buttonStyle(PressStyle())
-            .pointerStyle(.link)
-            .help(help)
+            .buttonStyle(PressStyle()).pointerStyle(.link).help(help)
         }
         .transition(.opacity)
     }
 
-    /// "+10 min" adds time; the chevron offers other amounts, and the one you pick
-    /// becomes what the button adds.
+    /// "+10 min" adds time; the chevron offers other amounts, and the one you pick becomes what the button adds.
     private var addTimeButton: some View {
         HStack(spacing: 0) {
             Button { try? timer.addTime(addMinutes) } label: {
@@ -554,25 +482,14 @@ private struct ActionsView: View {
                 }
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 21, height: 30)
-                    .contentShape(Rectangle())
+                    .font(.system(size: 8.5, weight: .bold)).foregroundStyle(.secondary).frame(width: 21, height: 30).contentShape(Rectangle())
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("More amounts")
-            .accessibilityLabel("Other amounts of time")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("More amounts").accessibilityLabel("Other amounts of time")
         }
-        .font(.system(size: 12.5, weight: .semibold))
-        .monospacedDigit()
-        .lineLimit(1)
-        .fixedSize()
+        .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize()
         .glassEffect(.regular.interactive(), in: Capsule())
-        .glassEffectID("more", in: glass)
-        .pointerStyle(.link)
+        .glassEffectID("more", in: glass).pointerStyle(.link)
     }
 }
 
@@ -591,8 +508,7 @@ private struct BreakChoices: View {
             .font(.system(size: 12))
             Text(ui.choiceHint ?? " ").font(.system(size: 11)).foregroundStyle(.tertiary).opacity(ui.choiceHint == nil ? 0 : 1)
         }
-        .padding(.top, -4)
-        .animation(Theme.spring, value: ui.choiceHint)
+        .padding(.top, -4).animation(Theme.spring, value: ui.choiceHint)
     }
 
     private func link(_ title: String, hint: String, action: @escaping () -> Void) -> some View {
@@ -602,8 +518,7 @@ private struct BreakChoices: View {
     }
 }
 
-/// What's blocked, as logos and a count. Next to Start it's compact; during a
-/// session it's a line under the title. The logos fan out on hover; a click opens the picker.
+/// What's blocked, as logos and a count: compact next to Start, a line under the title during a session.
 private struct BlockedSitesButton: View {
     enum Style { case compact, line }
     let style: Style
@@ -637,10 +552,7 @@ private struct BlockedSitesButton: View {
                 }
                 .modifier(BlockedStyle(style: style, hovered: hovered, needsSetup: needsSetup))
             }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
-            .help("Choose sites to block")
-            .accessibilityLabel(text)
+            .buttonStyle(.plain).pointerStyle(.link).help("Choose sites to block").accessibilityLabel(text)
         }
         .popover(isPresented: $ui.blocklistShown, arrowEdge: .bottom) {
             // With "Lock blocked sites" on, the picker is locked until the running session ends.
@@ -653,7 +565,6 @@ private struct BlockedSitesButton: View {
 private struct BlockedStyle: ViewModifier {
     let style: BlockedSitesButton.Style
     let hovered: Bool, needsSetup: Bool
-
     func body(content: Content) -> some View {
         switch style {
         case .line:
@@ -665,10 +576,8 @@ private struct BlockedStyle: ViewModifier {
                 .overlay(alignment: .topLeading) { if needsSetup { Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 9, y: -1) } }
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(hovered ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 4)
-                .frame(height: 26)
-                .background(Capsule().fill(hovered ? Theme.fill : .clear))
-                .contentShape(Capsule())
+                .padding(.horizontal, 4).frame(height: 26)
+                .background(Capsule().fill(hovered ? Theme.fill : .clear)).contentShape(Capsule())
         }
     }
 }
@@ -676,7 +585,6 @@ private struct BlockedStyle: ViewModifier {
 /// Small and quiet in the corner until hovered.
 private struct SettingsButton: View {
     @Environment(PopoverState.self) private var ui
-
     var body: some View {
         @Bindable var ui = ui
         Hoverable { hovered in
@@ -684,15 +592,9 @@ private struct SettingsButton: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(hovered || ui.quickSettingsShown ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
-                    .rotationEffect(.degrees(hovered ? 45 : 0))
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(hovered ? Theme.fill : .clear))
-                    .contentShape(Circle())
+                    .rotationEffect(.degrees(hovered ? 45 : 0)).frame(width: 22, height: 22).background(Circle().fill(hovered ? Theme.fill : .clear)).contentShape(Circle())
             }
-            .buttonStyle(PressStyle())
-            .pointerStyle(.link)
-            .help("Settings")
-            .accessibilityLabel("Settings")
+            .buttonStyle(PressStyle()).pointerStyle(.link).help("Settings").accessibilityLabel("Settings")
         }
         .popover(isPresented: $ui.quickSettingsShown, arrowEdge: .bottom) { QuickSettingsView() }
     }
@@ -716,12 +618,8 @@ private struct HiddenShortcuts: View {
                 // Skips the confirm: a shortcut is deliberate.
                 Button("") { timer.stop() }.keyboardShortcut(".", modifiers: .command)
             }
-            if p.phase.isBreak {
-                Button("") { timer.togglePause() }.keyboardShortcut(.space, modifiers: [])
-            }
+            if p.phase.isBreak { Button("") { timer.togglePause() }.keyboardShortcut(.space, modifiers: []) }
         }
-        .opacity(0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
     }
 }

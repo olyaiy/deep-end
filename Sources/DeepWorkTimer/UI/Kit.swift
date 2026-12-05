@@ -12,7 +12,6 @@ enum Theme {
     static let track = Color.primary.opacity(0.08)
     static let spring = Animation.spring(response: 0.32, dampingFraction: 0.7)
     static let morph = Animation.bouncy(duration: 0.45, extraBounce: 0.05)
-
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {
         func color(_ hex: UInt32) -> NSColor {
             NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
@@ -28,8 +27,7 @@ final class Box<Value>: ObservableObject {
     init(_ value: Value) { self.value = value }
 }
 
-/// Works like @State, which is a macro whose plugin ships only with Xcode (this
-/// project builds with the Command Line Tools).
+/// Works like @State, whose macro plugin ships only with Xcode (this project builds with the Command Line Tools).
 @propertyWrapper
 struct Local<Value>: DynamicProperty {
     @StateObject private var box: Box<Value>
@@ -45,7 +43,6 @@ struct Local<Value>: DynamicProperty {
 struct Hoverable<Content: View>: View {
     @Local private var hovered = false
     @ViewBuilder let content: (Bool) -> Content
-
     var body: some View {
         content(hovered).onHover { inside in withAnimation(Theme.spring) { hovered = inside } }
     }
@@ -61,14 +58,12 @@ extension Array {
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .brightness(configuration.isPressed ? -0.04 : 0)
+            .scaleEffect(configuration.isPressed ? 0.96 : 1).brightness(configuration.isPressed ? -0.04 : 0)
             .animation(.spring(response: 0.2, dampingFraction: 0.6), value: configuration.isPressed)
     }
 }
 
-/// A Liquid Glass button. `prominent` tints it red (or `tint`) for the primary action.
-/// Give it a `glassID` to morph between layouts inside a GlassEffectContainer.
+/// A Liquid Glass button; `prominent` tints it red (or `tint`). A `glassID` morphs it inside a GlassEffectContainer.
 struct GlassButton<Label: View>: View {
     var prominent = false
     var tint: Color?
@@ -78,17 +73,13 @@ struct GlassButton<Label: View>: View {
     var namespace: Namespace.ID
     let action: () -> Void
     @ViewBuilder let label: () -> Label
-
     var body: some View {
         Button(action: action) {
             Hoverable { hovered in
                 label()
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, horizontalPadding)
-                    .frame(height: height)
+                    .lineLimit(1).fixedSize().padding(.horizontal, horizontalPadding).frame(height: height)
                     .background { if prominent { primaryFill(hovered: hovered) } }
                     .contentShape(Capsule())
                     .modifier(GlassUnlessProminent(prominent: prominent, glassID: glassID, namespace: namespace))
@@ -96,12 +87,10 @@ struct GlassButton<Label: View>: View {
                             radius: hovered ? 7 : 4, y: hovered ? 3 : 2)
             }
         }
-        .buttonStyle(PressStyle())
-        .pointerStyle(.link)
+        .buttonStyle(PressStyle()).pointerStyle(.link)
     }
 
-    /// Solid (not glass) so it stays red when the window is inactive. Hover just
-    /// lifts it a touch: brighter, with a top sheen and a slightly deeper shadow.
+    /// Solid (not glass) so it stays red when the window is inactive. Hover lifts it: brighter, sheen, deeper shadow.
     private func primaryFill(hovered: Bool) -> some View {
         Capsule()
             .fill(tint.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(Theme.redGradient))
@@ -115,11 +104,8 @@ private struct GlassUnlessProminent: ViewModifier {
     let prominent: Bool
     let glassID: String?
     let namespace: Namespace.ID
-
     func body(content: Content) -> some View {
-        if prominent {
-            content
-        } else {
+        if prominent { content } else {
             content.glassEffect(.regular.interactive(), in: Capsule()).glassEffectID(glassID, in: namespace)
         }
     }
@@ -136,7 +122,6 @@ struct CircleButton: View {
     /// Grey until hovered (the goal's − and +), rather than the text colour.
     var quiet = false
     let action: () -> Void
-
     var body: some View {
         Hoverable { hovered in
             Button(action: action) {
@@ -145,15 +130,10 @@ struct CircleButton: View {
                     .foregroundStyle(quiet && !(hovered && enabled) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: size, height: size)
-                    .background(Circle().fill(hovered && enabled ? Theme.fill : .clear))
-                    .contentShape(Circle())
+                    .background(Circle().fill(hovered && enabled ? Theme.fill : .clear)).contentShape(Circle())
             }
-            .buttonStyle(PressStyle())
-            .pointerStyle(enabled ? .link : nil)
-            .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.35)
-            .accessibilityLabel(label)
-            .help(label)
+            .buttonStyle(PressStyle()).pointerStyle(enabled ? .link : nil)
+            .disabled(!enabled).opacity(enabled ? 1 : 0.35).accessibilityLabel(label).help(label)
         }
     }
 }
@@ -164,17 +144,14 @@ struct TextLink: View {
     var underline = false
     var onHover: ((Bool) -> Void)?
     let action: () -> Void
-
     var body: some View {
         Hoverable { hovered in
             Button(action: action) {
                 Text(title)
                     .foregroundStyle(hovered ? .primary : .secondary)
-                    .underline(underline && hovered, color: .secondary.opacity(0.6))
-                    .contentShape(Rectangle())
+                    .underline(underline && hovered, color: .secondary.opacity(0.6)).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
+            .buttonStyle(.plain).pointerStyle(.link)
             .onChange(of: hovered) { _, inside in onHover?(inside) }
         }
     }
@@ -182,8 +159,7 @@ struct TextLink: View {
 
 // MARK: The dial
 
-/// 60 tick marks like the Apple Watch timer. Lit ticks show the time left.
-/// When `onDrag` is set it shows a knob and reports drags as a fraction (0...1).
+/// 60 Apple Watch-style ticks; lit ticks show the time left. With `onDrag`, shows a knob and reports drags as 0...1.
 struct TimerRing: View {
     var fraction: Double
     var tint: Color = Theme.red
@@ -192,7 +168,6 @@ struct TimerRing: View {
     var dragThreshold: CGFloat = 0
     /// Show the knob only while the pointer is over the dial (a running timer).
     var knobOnHover = false
-
     var body: some View {
         Hoverable { hovered in
             GeometryReader { geo in
@@ -206,19 +181,15 @@ struct TimerRing: View {
                     if editable {
                         let knob: CGFloat = hovered ? 14 : 11
                         Circle()
-                            .fill(Theme.knob)
-                            .overlay(Circle().stroke(tint, lineWidth: 2))
-                            .frame(width: knob, height: knob)
+                            .fill(Theme.knob).overlay(Circle().stroke(tint, lineWidth: 2)).frame(width: knob, height: knob)
                             .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                            .offset(y: -(radius - 9))
-                            .rotationEffect(.degrees(f * 360))
+                            .offset(y: -(radius - 9)).rotationEffect(.degrees(f * 360))
                             .opacity(knobOnHover && !hovered ? 0 : 1)
                     }
                 }
                 .frame(width: size, height: size)
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                .contentShape(Circle())
-                .pointerStyle(editable ? .grabIdle : nil)
+                .contentShape(Circle()).pointerStyle(editable ? .grabIdle : nil)
                 .gesture(
                     DragGesture(minimumDistance: dragThreshold).onChanged { value in
                         guard let onDrag else { return }
@@ -241,7 +212,6 @@ private struct Ticks: Shape {
     let major: Bool
     var from: Double
     var to: Double
-
     func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY), r = min(rect.width, rect.height) / 2
         let start = Int((from * 60).rounded()), end = Int((to * 60).rounded())
@@ -259,7 +229,6 @@ private struct Ticks: Shape {
 /// Lays children out left to right, wrapping onto new lines.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
@@ -278,9 +247,7 @@ struct FlowLayout: Layout {
             y += row.height + spacing
         }
     }
-
     private struct Row { var indices: [Int] = [], width: CGFloat = 0, height: CGFloat = 0 }
-
     private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows = [Row()]
         for i in subviews.indices {
@@ -296,20 +263,14 @@ struct FlowLayout: Layout {
 
 // MARK: Site logos
 
-/// Site logos for the blocked-sites stack and the picker's chips.
-///
-/// Every built-in site ships with its logo (Resources/SiteIcons), so those are
-/// always there, even offline or while the site is blocked. Sites you add are
-/// fetched once from a favicon service (which still answers while the site is
-/// blocked in /etc/hosts) and kept on disk.
+/// Site logos. Built-in sites ship theirs (Resources/SiteIcons), so they work offline or while blocked. Sites you add are
+/// fetched once from a favicon service (which still answers while the site is blocked in /etc/hosts) and kept on disk.
 @MainActor @Observable
 final class SiteIconStore {
     static let shared = SiteIconStore()
-
     /// How a logo sits in its tile: already a square, a round badge, or a bare mark.
     enum Fit { case fills, round, glyph }
     struct Logo { let image: NSImage, fit: Fit }
-
     private(set) var fetched: [String: Logo] = [:]
     @ObservationIgnored private var bundled: [String: Logo?] = [:]
     @ObservationIgnored private var loading = Set<String>()
@@ -321,7 +282,7 @@ final class SiteIconStore {
         return dir
     }()
 
-    /// The app bundle's copy, or the repo's when running a dev build.
+    /// The app bundle's copy, or the repo's in a dev build.
     static let resourceFolders: [URL] = [Bundle.main.resourceURL,
                                          URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
                                              .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Resources")].compactMap { $0 }
@@ -380,8 +341,7 @@ final class SiteIconStore {
         guard !domain.isEmpty, loading.insert(domain).inserted else { return }
         let file = Self.cacheFolder.appendingPathComponent(domain + ".png")
         if let image = NSImage(contentsOf: file) {
-            // Not inside the view update that asked for it.
-            DispatchQueue.main.async { self.fetched[domain] = Self.logo(image) }
+            DispatchQueue.main.async { self.fetched[domain] = Self.logo(image) } // not inside the view update that asked
             return
         }
         Task {
@@ -399,14 +359,12 @@ final class SiteIconStore {
     }
 }
 
-/// A site's logo as a small rounded tile, or its first letter until it loads.
-/// Logos that fill their square are shown edge to edge; ones with a transparent
-/// background sit inset on a solid tile, so overlapping ones don't show through.
+/// A site's logo as a small rounded tile (its first letter until it loads). Square logos go edge to edge; transparent
+/// ones sit inset on a solid tile, so overlapping ones don't show through.
 struct SiteIcon: View {
     let domain: String
     var size: CGFloat = 16
     @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
         Group {
             if let logo = SiteIconStore.shared.logo(for: domain) {
@@ -425,11 +383,8 @@ struct SiteIcon: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
-        .accessibilityHidden(true)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)).accessibilityHidden(true)
     }
-
-    /// Solid, so a logo stacked on top never lets the one beneath show through.
     private var tile: Color { colorScheme == .dark ? Color(white: 0.23) : Color(white: 0.94) }
 }
 
@@ -438,16 +393,13 @@ struct SiteIconStack: View {
     let domains: [String]
     var size: CGFloat = 16
     var spread = false
-
     var body: some View {
         HStack(spacing: spread ? 3 : -size * 0.22) {
             ForEach(Array(domains.enumerated()), id: \.element) { index, domain in
                 SiteIcon(domain: domain, size: size)
-                    .rotationEffect(.degrees(spread ? Double(index - domains.count / 2) * 4 : 0))
-                    .zIndex(Double(domains.count - index))
+                    .rotationEffect(.degrees(spread ? Double(index - domains.count / 2) * 4 : 0)).zIndex(Double(domains.count - index))
             }
         }
-        .animation(Theme.spring, value: spread)
-        .accessibilityHidden(true)
+        .animation(Theme.spring, value: spread).accessibilityHidden(true)
     }
 }

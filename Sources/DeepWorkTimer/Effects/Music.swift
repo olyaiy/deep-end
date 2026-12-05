@@ -1,19 +1,14 @@
 import AppKit
 import Observation
 
-/// Music for focus sessions. Spotify is controlled directly (AppleScript), which
-/// also gives the current track and lets a session start your focus playlist.
-/// Without Spotify, or with "Any app" chosen, the controls drive whatever is
-/// playing through macOS's media controls (no track info there).
+/// Spotify via AppleScript (track info, focus playlist); otherwise ("Any app") macOS's media controls, with no track info.
 @MainActor @Observable
 final class MusicController {
     static let shared = MusicController()
-
     enum Source: String, CaseIterable {
         case spotify, system
         var title: String { self == .spotify ? "Spotify" : "Any app" }
     }
-
     enum OnStart: String, CaseIterable {
         case nothing, resume, playlist
         var title: String {
@@ -24,28 +19,21 @@ final class MusicController {
             }
         }
     }
-
     struct Track: Equatable {
         var title: String
         var artist: String
         var artworkURL: URL?
     }
-
     private(set) var isPlaying = false
     private(set) var track: Track?
     private(set) var spotifyRunning = false
-
     nonisolated static let spotifyID = "com.spotify.client"
     var spotifyInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.spotifyID) != nil }
-
-    /// Spotify when chosen and installed; otherwise system media controls.
     var usesSpotify: Bool { Source(rawValue: Pref.musicSource.string) != .system && spotifyInstalled }
     private var onStart: OnStart { OnStart(rawValue: Pref.musicOnStart.string) ?? .nothing }
     private var playlistURI: String? { Self.spotifyURI(from: Pref.focusPlaylist.string) }
-
     @ObservationIgnored private let scriptQueue = DispatchQueue(label: "DeepWorkTimer.music")
     @ObservationIgnored private var observers: [Any] = []
-
     /// Spotify announces every play, pause and track change, so nothing needs polling.
     private init() {
         observers.append(DistributedNotificationCenter.default().addObserver(
@@ -58,25 +46,17 @@ final class MusicController {
             MainActor.assumeIsolated { MusicController.shared.refresh() }
         })
     }
-    /// Set when a session started music, so ending it only pauses what we played.
-    /// Kept in UserDefaults so it survives an update mid-session.
+    /// Set when a session started music, so ending it only pauses what we played. In UserDefaults to survive an update.
     private var playingForSession: Bool {
         get { UserDefaults.standard.bool(forKey: "music.playingForSession") }
         set { UserDefaults.standard.set(newValue, forKey: "music.playingForSession") }
     }
 
     // MARK: Controls
-
     func playPause() {
         if usesSpotify {
-            if !spotifyRunning, let uri = playlistURI {
-                playSpotify(uri: uri)
-            } else {
-                spotify("playpause")
-            }
-        } else {
-            SystemMedia.send(.togglePlayPause)
-        }
+            if !spotifyRunning, let uri = playlistURI { playSpotify(uri: uri) } else { spotify("playpause") }
+        } else { SystemMedia.send(.togglePlayPause) }
         refreshSoon()
     }
 
@@ -84,22 +64,18 @@ final class MusicController {
         usesSpotify ? spotify("next track") : SystemMedia.send(.nextTrack)
         refreshSoon()
     }
-
     func previous() {
         usesSpotify ? spotify("previous track") : SystemMedia.send(.previousTrack)
         refreshSoon()
     }
 
     // MARK: Session hooks
-
-    /// `continuing`: carrying on a session that just ended, so pick the music
-    /// back up rather than starting the playlist over.
+    /// `continuing`: carrying on a session that just ended, so pick the music back up rather than restart the playlist.
     func sessionStarted(continuing: Bool = false) {
         let choice = continuing && onStart == .playlist ? .resume : onStart
         switch choice {
         case .nothing: return
-        case .resume:
-            usesSpotify ? playSpotify(uri: nil) : SystemMedia.send(.play)
+        case .resume: usesSpotify ? playSpotify(uri: nil) : SystemMedia.send(.play)
         case .playlist:
             if usesSpotify, let uri = playlistURI { playSpotify(uri: uri) }
             else if usesSpotify { playSpotify(uri: nil) }
@@ -118,7 +94,6 @@ final class MusicController {
     }
 
     // MARK: Now playing
-
     func refresh() {
         spotifyRunning = NSRunningApplication.runningApplications(withBundleIdentifier: Self.spotifyID).isEmpty == false
         // Asking a closed Spotify anything would launch it.
@@ -145,23 +120,16 @@ final class MusicController {
             if lines.count >= 3, !lines[1].isEmpty {
                 let artwork = lines.count >= 4 ? URL(string: lines[3]) : nil
                 self.track = Track(title: lines[1], artist: lines[2], artworkURL: artwork)
-            } else {
-                self.track = nil
-            }
+            } else { self.track = nil }
         }
     }
-
-    private func refreshSoon() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.refresh() }
-    }
+    private func refreshSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.refresh() } }
 
     // MARK: Spotify
-
     private func spotify(_ command: String) {
         guard spotifyRunning || NSRunningApplication.runningApplications(withBundleIdentifier: Self.spotifyID).isEmpty == false else { return }
         run("tell application id \"com.spotify.client\" to \(command)")
     }
-
     /// Plays a playlist/album/track URI, or resumes if nil. Opens Spotify in the background if needed.
     private func playSpotify(uri: String?) {
         let command = uri.map { "play track \"\($0)\"" } ?? "play"
@@ -202,22 +170,14 @@ final class MusicController {
     }
 }
 
-/// macOS's system media controls (the same ones as the keyboard's ⏯ keys), via
-/// the private MediaRemote framework. Sending commands needs no permission.
+/// macOS's system media controls (like the ⏯ keys), via the private MediaRemote framework. Needs no permission.
 enum SystemMedia {
-    enum Command: Int32 {
-        case play = 0, pause = 1, togglePlayPause = 2, nextTrack = 4, previousTrack = 5
-    }
-
+    enum Command: Int32 { case play = 0, pause = 1, togglePlayPause = 2, nextTrack = 4, previousTrack = 5 }
     private typealias SendCommand = @convention(c) (Int32, CFDictionary?) -> Bool
-
     private static let sendCommand: SendCommand? = {
         guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY),
               let symbol = dlsym(handle, "MRMediaRemoteSendCommand") else { return nil }
         return unsafeBitCast(symbol, to: SendCommand.self)
     }()
-
-    static func send(_ command: Command) {
-        _ = sendCommand?(command.rawValue, nil)
-    }
+    static func send(_ command: Command) { _ = sendCommand?(command.rawValue, nil) }
 }

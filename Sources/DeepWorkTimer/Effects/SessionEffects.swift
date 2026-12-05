@@ -1,10 +1,8 @@
 import AppKit
 import Observation
 
-/// Everything a focus session switches on, and puts back afterwards: blocked
-/// sites, music, hidden desktop icons, the Focus mode and the wallpaper.
-/// Each part remembers in UserDefaults that it's on, so a crash or a kill
-/// mid-session is cleaned up on the next launch.
+/// Everything a session switches on and puts back: blocked sites, music, desktop icons, Focus, wallpaper.
+/// Each part remembers in UserDefaults that it's on, so a crash or kill mid-session is cleaned up next launch.
 @MainActor
 enum SessionEffects {
     /// `continuing`: a session that just ended is carrying on ("+10").
@@ -14,25 +12,19 @@ enum SessionEffects {
         if Pref.hideDesktopIcons.bool { DesktopIcons.hide() }
         if Pref.effectsEnabled.bool { FocusAndWallpaper.apply() }
     }
-
-    /// After the app restarts mid-session (an update, or a crash). The Focus and
-    /// wallpaper are still in place; blocking is re-applied in case the site list changed.
+    /// After a restart mid-session, Focus and wallpaper are still in place; blocking is re-applied in case the list changed.
     static func resume() {
         SiteBlocker.shared.apply()
         if Pref.hideDesktopIcons.bool { DesktopIcons.hide() }
     }
-
     static func revert() {
         SiteBlocker.shared.clear()
         MusicController.shared.sessionEnded()
         DesktopIcons.restore()
         FocusAndWallpaper.revert()
     }
-
     private static var observer: PrefObserver?
-
-    /// Settings changed while a session runs take effect straight away, rather
-    /// than at the next one. (Blocked sites already do; see SiteBlocker.)
+    /// Settings changed mid-session take effect straight away. (Blocked sites already do; see SiteBlocker.)
     static func watchSettings() {
         observer = PrefObserver([.effectsEnabled, .hideDesktopIcons, .focusMode, .wallpaperPath, .shortBreakMinutes, .longBreakMinutes]) { pref in
             guard let timer = TimerModel.live else { return }
@@ -50,27 +42,20 @@ enum SessionEffects {
     }
 }
 
-/// The Focus mode and the session wallpaper.
-///
-/// The rule: a screen's wallpaper is only swapped once its original is saved,
-/// and a saved original is only discarded once it's actually been put back.
-/// Originals are persisted, so a crash, a kill, or a display that's unplugged
-/// mid-session gets restored later (on next launch or when it reconnects).
+/// The Focus mode and the session wallpaper. Rule: a screen's wallpaper is only swapped once its original is saved,
+/// and a saved original is only discarded once it's been put back. Originals persist, so a crash, a kill, or a
+/// display unplugged mid-session is restored later (next launch, or when it reconnects).
 @MainActor
 enum FocusAndWallpaper {
     private static let activeKey = "effects.active", savedKey = "effects.savedWallpapers"
     private static var defaults: UserDefaults { .standard }
     static var isActive: Bool { defaults.bool(forKey: activeKey) }
-
-    /// Originals restored this run. macOS can keep reporting the old wallpaper for
-    /// a moment after a change, so this beats re-reading it if a new session starts soon after.
+    /// Originals restored this run: macOS can report the old wallpaper briefly after a change, so this beats re-reading it.
     private static var lastRestored: [String: String] = [:]
-
     private static var saved: [String: String] {
         get { defaults.dictionary(forKey: savedKey) as? [String: String] ?? [:] }
         set { newValue.isEmpty ? defaults.removeObject(forKey: savedKey) : defaults.set(newValue, forKey: savedKey) }
     }
-
     static func apply() {
         guard !isActive else { return }
         defaults.set(true, forKey: activeKey)
@@ -99,8 +84,7 @@ enum FocusAndWallpaper {
         }
     }
 
-    /// Put back any saved originals for the screens connected right now.
-    /// Ones for disconnected screens stay saved until they reconnect.
+    /// Puts back saved originals for connected screens; disconnected ones stay saved until they reconnect.
     static func restoreWallpapers() {
         var remaining = saved
         guard !remaining.isEmpty else { return }
@@ -112,8 +96,7 @@ enum FocusAndWallpaper {
         saved = remaining
     }
 
-    /// The screen's current wallpaper, as long as it's a real image file and not
-    /// one of ours (e.g. left over from an interrupted session).
+    /// The screen's current wallpaper, if it's a real image file and not one of ours (left from an interrupted session).
     private static func originalWallpaper(for screen: NSScreen, id: String) -> String? {
         let ours = [Pref.wallpaperURL, DefaultWallpaper.url()].compactMap { $0?.standardizedFileURL.path }
         if let current = NSWorkspace.shared.desktopImageURL(for: screen), current.isFileURL,
@@ -170,19 +153,15 @@ enum DefaultWallpaper {
     }
 }
 
-/// Hides the desktop icons for a session the same way as
-/// `defaults write com.apple.finder CreateDesktop false`: Finder reads that when
-/// it starts, so it's restarted (its open windows come back). Icons you'd hidden
-/// yourself stay hidden; only ones a session hid are shown again, even after a crash.
+/// Hides desktop icons like `defaults write com.apple.finder CreateDesktop false`, restarting Finder to apply it.
+/// Icons you'd hidden yourself stay hidden; only ones a session hid are shown again, even after a crash.
 enum DesktopIcons {
     private static let hidKey = "effects.hidDesktopIcons"
-
     static func hide() {
         let defaults = UserDefaults.standard, finder = UserDefaults(suiteName: "com.apple.finder")
         guard !defaults.bool(forKey: hidKey) else { return }
         if finder?.object(forKey: "CreateDesktop") != nil, finder?.bool(forKey: "CreateDesktop") == false { return }
-        // Remembered first, so a crash right after still gets them shown again.
-        defaults.set(true, forKey: hidKey)
+        defaults.set(true, forKey: hidKey)  // remembered first, so a crash right after still gets them shown again
         setShown(false)
     }
 
@@ -191,7 +170,6 @@ enum DesktopIcons {
         UserDefaults.standard.removeObject(forKey: hidKey)
         setShown(true)
     }
-
     private static func setShown(_ shown: Bool) {
         Task {
             _ = try? await Shell.run("/usr/bin/defaults", ["write", "com.apple.finder", "CreateDesktop", "-bool", shown ? "true" : "false"])
@@ -200,30 +178,22 @@ enum DesktopIcons {
     }
 }
 
-/// Turns a macOS Focus mode on for work sessions, through the Deep Work Focus
-/// helper (Sources/DeepWorkFocus). The helper edits the Focus database, which
-/// needs Full Disk Access; it runs from a LaunchAgent so that grant is its own,
-/// not this app's (which a rebuild would reset). Requests go through files: we
-/// write focus-request.json, launchd runs the helper, it answers in focus-status.json.
+/// Turns a Focus mode on for sessions via the Deep Work Focus helper (Sources/DeepWorkFocus). It edits the Focus
+/// database, which needs Full Disk Access; it runs from a LaunchAgent so that grant is its own, not this app's
+/// (which a rebuild would reset). We write focus-request.json, launchd runs it, it answers in focus-status.json.
 @MainActor @Observable
 final class FocusController {
     static let shared = FocusController()
-
     enum State: Equatable {
         case checking
-        /// The helper app isn't installed (build.sh puts it in ~/Applications).
-        case missingHelper
-        /// Installed, but it hasn't been given Full Disk Access yet.
-        case needsAccess
+        case missingHelper  // build.sh puts the helper in ~/Applications
+        case needsAccess  // installed, but not yet given Full Disk Access
         case ready
         case failed(String)
     }
-
     struct Mode: Identifiable, Hashable { let id: String, name: String }
-
     private(set) var state = State.checking
     private(set) var modes = [Mode(id: FocusController.doNotDisturb, name: "Do Not Disturb")]
-
     nonisolated static let doNotDisturb = "com.apple.donotdisturb.mode.default"
     static let helperURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Deep Work Focus.app")
     private static let agentLabel = "com.olyaiy.DeepWorkTimer.focus"
@@ -234,15 +204,12 @@ final class FocusController {
     private var agentURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(Self.agentLabel).plist")
     }
-
     func turnOn() {
         guard Pref.effectsEnabled.bool else { return }
         Task { await send(["action": "on", "mode": Pref.focusMode.string]) }
     }
-
     /// Only ends the Focus the timer turned on, never one you set yourself.
     func turnOff() { Task { await send(["action": "off"]) } }
-
     /// Installs the LaunchAgent if needed and asks the helper how things stand.
     func refresh() {
         Task {

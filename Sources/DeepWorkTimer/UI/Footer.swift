@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Today, told mostly by shape: the date (click for history), a dot per session
-/// against the goal, the time so far (click to change the goal), and the music.
-/// Nothing is boxed; hover swaps words in place.
+/// Today, told by shape: the date (click for history), a dot per session against the goal, time so far (click for goal), music.
 struct FooterView: View {
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
@@ -13,9 +11,7 @@ struct FooterView: View {
 
     var body: some View {
         // The running session's dot fills up as it goes; that's the only part that changes over time.
-        TimelineView(.periodic(from: .now, by: timer.phase == .work ? 5 : 3600)) { context in
-            row(plan(at: context.date))
-        }
+        TimelineView(.periodic(from: .now, by: timer.phase == .work ? 5 : 3600)) { context in row(plan(at: context.date)) }
     }
 
     private func row(_ plan: SessionPlan) -> some View {
@@ -23,8 +19,7 @@ struct FooterView: View {
         return HStack(spacing: 12) {
             DateButton()
             dots(plan, goalMet: goalMet)
-            // Pointing at a dot puts that session where the time is; pointing at the row shows the
-            // goal. With nothing done yet, "0m" stays hidden until you point at the footer.
+            // A hovered dot shows its session; the hovered row shows the goal. "0m" stays hidden until the footer is hovered.
             if let i = ui.hoveredDot, let segment = plan.segments[safe: i] {
                 detail(segment.describe(index: i))
                     // Clear of the + that shows beside the last dot while the row is hovered.
@@ -32,21 +27,15 @@ struct FooterView: View {
                     .transition(.opacity)
             } else if ui.dotsHovered {
                 Text(goalSessions == 1 ? "Goal 1 session" : "Goal \(goalSessions) sessions")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .padding(.leading, 8)
-                    .transition(.opacity)
+                    .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+                    .padding(.leading, 8).transition(.opacity)
             } else if focus >= 60 || goalMet || ui.footerHovered {
                 todayTime(focus: focus, goal: goal, goalMet: goalMet).transition(.opacity)
             }
             Spacer(minLength: 8)
             if musicEnabled { MusicStrip(compact: ui.hoveredDot != nil || ui.dotsHovered) }
         }
-        .padding(.leading, 20)
-        .padding(.trailing, 16)
-        .frame(height: 44)
-        .contentShape(Rectangle())
+        .padding(.leading, 20).padding(.trailing, 16).frame(height: 44).contentShape(Rectangle())
         .onHover { inside in withAnimation(Theme.spring) { ui.footerHovered = inside } }
         .animation(Theme.spring, value: ui.hoveredDot)
     }
@@ -62,16 +51,12 @@ struct FooterView: View {
 
     private func setGoal(sessions: Int) { goalMinutes = min(12, max(1, sessions)) * max(1, workMinutes) }
 
-    /// The dots, with − and + either side while you point at them to change today's goal.
-    /// They sit in the gaps beside the row, so nothing moves when they appear.
+    /// The dots, with − and + in the gaps either side while hovered (so nothing moves) to change today's goal.
     private func dots(_ plan: SessionPlan, goalMet: Bool) -> some View {
         SessionDots(plan: plan, goalMet: goalMet)
             .animation(Theme.spring, value: plan)
-            // The hover area reaches into the gaps either side, where − and + appear, so moving
-            // onto them doesn't make them vanish. The negative padding keeps the layout the same size.
-            .padding(.vertical, 8)
-            .padding(.horizontal, 22)
-            .contentShape(Rectangle())
+            // The hover area reaches into the gaps where − and + appear so they don't vanish; negative padding keeps the size.
+            .padding(.vertical, 8).padding(.horizontal, 22).contentShape(Rectangle())
             .overlay(alignment: .leading) {
                 if ui.dotsHovered { goalButton("minus", "One session less", enabled: goalSessions > 1, by: -1).offset(x: 2) }
             }
@@ -95,10 +80,7 @@ struct FooterView: View {
             // The length always shows; a long name gives way first.
             Text(info.detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
         }
-        .monospacedDigit()
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .frame(maxWidth: 200, alignment: .leading)
+        .monospacedDigit().lineLimit(1).truncationMode(.tail).frame(maxWidth: 200, alignment: .leading)
     }
 
     /// Time so far. Hovering adds "of 4h"; clicking sets the daily goal.
@@ -114,8 +96,7 @@ struct FooterView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(DailyStats.durationText(focus))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(goalMet ? AnyShapeStyle(Theme.green) : AnyShapeStyle(.primary))
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(goalMet ? AnyShapeStyle(Theme.green) : AnyShapeStyle(.primary))
                     if goalMet {
                         Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.green)
                             .symbolEffect(.bounce, value: goalMet)
@@ -124,21 +105,14 @@ struct FooterView: View {
                         Text("of \(DailyStats.durationText(goal))").font(.system(size: 12)).foregroundStyle(.tertiary).transition(.opacity)
                     }
                 }
-                .monospacedDigit()
-                .fixedSize()
+                .monospacedDigit().fixedSize()
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .pointerStyle(.link)
-            .fixedSize()
-            .help("Set your daily goal")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).pointerStyle(.link).fixedSize().help("Set your daily goal")
         }
     }
 }
 
-/// The date like a tear-off calendar page. Hovering turns the month into
-/// "History ›", which is what a click opens.
+/// The date like a tear-off calendar page; hovering turns the month into "History ›", which a click opens.
 private struct DateButton: View {
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
@@ -152,7 +126,6 @@ private struct DateButton: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(Date(), format: .dateTime.weekday(.abbreviated))
                             .font(.system(size: 9, weight: .heavy)).textCase(.uppercase).tracking(0.4).foregroundStyle(Theme.red)
-                        // The month gives way to "History ›" on hover; the row eases over to fit it.
                         Group {
                             if hovered || ui.historyShown {
                                 Text("History ›").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.redLight)
@@ -161,24 +134,19 @@ private struct DateButton: View {
                                     .font(.system(size: 9, weight: .semibold)).textCase(.uppercase).tracking(0.4).foregroundStyle(.tertiary)
                             }
                         }
-                        .fixedSize()
-                        .transition(.opacity)
+                        .fixedSize().transition(.opacity)
                     }
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
-            .help("Your focus history")
-            .accessibilityLabel("Today. Open your focus history")
+            .buttonStyle(.plain).pointerStyle(.link)
+            .help("Your focus history").accessibilityLabel("Today. Open your focus history")
         }
         .popover(isPresented: $ui.historyShown, arrowEdge: .top) { HistoryView(stats: timer.stats) }
     }
 }
 
-/// One dot per session in today's plan: filled for done, filling up for the one
-/// running (like the dial), hollow for what's left of the goal. All green once
-/// the goal is met; sessions past the goal keep adding dots.
+/// A dot per session in today's plan: filled when done, filling while running, hollow for the rest of the goal; all green once met.
 struct SessionDots: View {
     let plan: SessionPlan
     var goalMet = false
@@ -195,9 +163,7 @@ struct SessionDots: View {
                     .scaleEffect(ui.hoveredDot == i ? 1.35 : 1)
                     .opacity(ui.hoveredDot == nil || ui.hoveredDot == i ? 1 : 0.55)
                     // A bigger target than the 10pt dot, so it's easy to land on.
-                    .padding(3)
-                    .contentShape(Rectangle())
-                    .padding(-3)
+                    .padding(3).contentShape(Rectangle()).padding(-3)
                     .onHover { inside in
                         withAnimation(Theme.spring) { if inside { ui.hoveredDot = i } else if ui.hoveredDot == i { ui.hoveredDot = nil } }
                     }
@@ -213,7 +179,6 @@ struct SessionDots: View {
         switch segment.kind {
         case .done: Circle().fill(goalMet ? Theme.green : Theme.red)
         case .current(let progress):
-            // A ring that fills clockwise like a pie as the session goes on.
             ZStack {
                 Circle().strokeBorder(Theme.red, lineWidth: 1.6)
                 PieSlice(fraction: max(0.04, min(1, progress))).fill(Theme.red).padding(2.6)
@@ -225,11 +190,7 @@ struct SessionDots: View {
 
 private struct PieSlice: Shape {
     var fraction: Double
-    var animatableData: Double {
-        get { fraction }
-        set { fraction = newValue }
-    }
-
+    var animatableData: Double { get { fraction } set { fraction = newValue } }
     func path(in rect: CGRect) -> Path {
         let c = CGPoint(x: rect.midX, y: rect.midY)
         var p = Path()
@@ -240,8 +201,7 @@ private struct PieSlice: Shape {
     }
 }
 
-/// The track and its art, no card around it. Hovering swaps the moving waveform
-/// for ⏮ ⏯ ⏭; with nothing to show it offers to play.
+/// The track and its art, no card. Hovering swaps the waveform for ⏮ ⏯ ⏭; with nothing to show it offers to play.
 struct MusicStrip: View {
     /// Just the art and waveform, leaving room for a hovered session's details.
     var compact = false
@@ -257,10 +217,7 @@ struct MusicStrip: View {
                             Text(track.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.primary)
                             Text(track.artist).font(.system(size: 10.5)).foregroundStyle(hovered ? .secondary : .tertiary)
                         }
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: 110, alignment: .trailing)
-                        .transition(.opacity)
+                        .lineLimit(1).truncationMode(.tail).frame(maxWidth: 110, alignment: .trailing).transition(.opacity)
                     }
                     artwork(track)
                     controls(expanded: hovered)
@@ -273,21 +230,16 @@ struct MusicStrip: View {
                             Text(music.isPlaying ? "Pause" : music.usesSpotify && MusicController.spotifyURI(from: playlist) != nil ? "Play focus music" : "Play music")
                                 .font(.system(size: 11.5, weight: .medium))
                         }
-                        .foregroundStyle(hovered ? .primary : .secondary)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(hovered ? .primary : .secondary).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .pointerStyle(.link)
+                    .buttonStyle(.plain).pointerStyle(.link)
                     if hovered && music.isPlaying { controls(expanded: true) }
                 }
             }
-            .animation(Theme.spring, value: hovered)
-            .animation(Theme.spring, value: compact)
-            .animation(Theme.spring, value: music.track)
+            .animation(Theme.spring, value: hovered).animation(Theme.spring, value: compact).animation(Theme.spring, value: music.track)
         }
     }
 
-    /// The waveform at rest; ⏮ ⏯ ⏭ while you point at the music.
     @ViewBuilder
     private func controls(expanded: Bool) -> some View {
         if expanded {
@@ -296,15 +248,13 @@ struct MusicStrip: View {
                 CircleButton(symbol: music.isPlaying ? "pause.fill" : "play.fill", label: music.isPlaying ? "Pause music" : "Play music", iconSize: 11) { music.playPause() }
                 CircleButton(symbol: "forward.fill", label: "Next track") { music.next() }
             }
-            .padding(.trailing, -5)
-            .transition(.opacity)
+            .padding(.trailing, -5).transition(.opacity)
         } else {
             Image(systemName: "waveform")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(music.isPlaying ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary))
                 .symbolEffect(.variableColor.iterative.dimInactiveLayers, options: .repeating, isActive: music.isPlaying)
-                .frame(width: 18)
-                .transition(.opacity)
+                .frame(width: 18).transition(.opacity)
         }
     }
 
@@ -319,8 +269,6 @@ struct MusicStrip: View {
                 }
             }
         }
-        .frame(width: 20, height: 20)
-        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .opacity(music.isPlaying ? 1 : 0.6)
+        .frame(width: 20, height: 20).clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous)).opacity(music.isPlaying ? 1 : 0.6)
     }
 }

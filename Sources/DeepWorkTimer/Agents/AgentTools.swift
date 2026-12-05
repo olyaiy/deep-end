@@ -1,11 +1,9 @@
 import AppKit
 
-/// The MCP protocol and every tool agents can call. Each tool is a thin layer over
-/// the same commands the popover and deepwork:// links use.
+/// The MCP protocol and every agent tool, each a thin layer over the popover's and deepwork:// links' commands.
 @MainActor
 enum AgentTools {
     typealias JSON = [String: Any]
-
     static let supportedVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
     static let instructions = """
     Deep End is the user's focus timer for macOS. A focus session counts down, blocks \
@@ -36,7 +34,6 @@ enum AgentTools {
         default: return encode(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Unknown method \(method)"]])
         }
     }
-
     private static func encode(_ object: JSON) -> Data? {
         try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
     }
@@ -59,7 +56,6 @@ enum AgentTools {
         var required: [String] = []
         var readOnly = false, destructive = false, idempotent = false
         let run: (JSON) throws -> JSON
-
         var definition: JSON {
             ["name": name, "title": title, "description": description,
              "inputSchema": ["type": "object", "properties": properties, "required": required, "additionalProperties": false] as JSON,
@@ -68,7 +64,6 @@ enum AgentTools {
         }
     }
 
-    // Schema helpers
     private static func int(_ description: String, min: Int, max: Int) -> JSON {
         ["type": "integer", "minimum": min, "maximum": max, "description": description]
     }
@@ -78,7 +73,6 @@ enum AgentTools {
     private static func sites(_ description: String, min: Bool = true) -> JSON {
         ["type": "array", "items": ["type": "string"], "description": description].merging(min ? ["minItems": 1] : [:]) { $1 }
     }
-
     private static var timer: TimerModel {
         get throws {
             guard let timer = TimerModel.live else { throw ToolError("Deep End is still starting. Try again in a moment.") }
@@ -86,7 +80,6 @@ enum AgentTools {
         }
     }
     private static var blocker: SiteBlocker { SiteBlocker.shared }
-
     /// Runs a timer command, then answers with the status.
     private static func timerTool(_ body: @escaping (TimerModel, JSON) throws -> Void) -> (JSON) throws -> JSON {
         { args in try body(try timer, args); return try status() }
@@ -101,7 +94,6 @@ enum AgentTools {
              description: "Focus time per day, newest first, with each session's title, length and whether it ran to the end.",
              properties: ["days": int("How many days back, including today. Default 7.", min: 1, max: 365)],
              readOnly: true, idempotent: true) { args in try history(days: args["days"] as? Int ?? 7) },
-
         // Timer
         Tool(name: "start_session", title: "Start a focus session",
              description: "Start focusing. Blocks the chosen sites and turns on Focus mode and the wallpaper if those are enabled. Ends a running break first; resumes a paused session instead of starting a new one. Fails if a session is already running.",
@@ -150,7 +142,6 @@ enum AgentTools {
              run: timerTool { timer, _ in
                  if timer.phase.isBreak { timer.stop() } else if timer.pendingBreak != nil { timer.skipBreak() } else { throw ToolError("There's no break to skip.") }
              }),
-
         // Blocking
         Tool(name: "get_blocklist", title: "Get the blocklist",
              description: "Every category (built-in and the user's own) with its sites and whether each is blocked, plus the user's own sites. Sites are only blocked during focus sessions.",
@@ -222,7 +213,6 @@ enum AgentTools {
             blocker.deleteCategory(category)
             return blocklist()
         },
-
         // Settings
         Tool(name: "get_settings", title: "Get settings",
              description: "All of Deep End's settings with their current values and what each accepts.",
@@ -235,7 +225,6 @@ enum AgentTools {
             try applySettings(changes)
             return settingsSnapshot()
         },
-
         // Music and the window
         Tool(name: "control_music", title: "Control music",
              description: "Play/pause, skip or go back in the music Deep End controls (Spotify, or whatever app is playing).",
@@ -258,14 +247,12 @@ enum AgentTools {
     ]
 
     // MARK: Read models
-
     private static let iso: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         f.timeZone = .current
         return f
     }()
-
     private static func checkUnlocked() throws {
         guard !blocker.isLocked else {
             throw ToolError("The user locked their blocklist for this session (Settings › Lock blocked sites during a session). Sites can be blocked but not unblocked until it ends.")
@@ -276,17 +263,13 @@ enum AgentTools {
         let timer = try timer, goal = Pref.dailyGoal
         let focusMinutes = Int(timer.stats.today.focusSeconds / 60)
         var result: JSON = [
-            "phase": timer.phase.agentName,
-            "paused": timer.isPaused,
-            "title": timer.intention,
-            "break_waiting": timer.breakReady,
+            "phase": timer.phase.agentName, "paused": timer.isPaused, "title": timer.intention, "break_waiting": timer.breakReady,
             "today": ["focus_minutes": focusMinutes, "sessions_completed": timer.stats.today.sessions,
                       "goal_minutes": goal, "goal_met": focusMinutes >= goal] as JSON,
             "blocking": ["enabled": blocker.settings.enabled, "sites": blocker.blockedSites.count,
                          "active_now": timer.phase == .work && blocker.settings.enabled && blocker.helperInstalled,
                          "setup_needed": !blocker.helperInstalled, "locked": blocker.isLocked] as JSON,
-            "music": musicState(),
-            "focus_minutes_setting": Pref.workMinutes.int,
+            "music": musicState(), "focus_minutes_setting": Pref.workMinutes.int,
         ]
         if timer.phase != .idle {
             result["remaining_seconds"] = Int(timer.remaining().rounded())
@@ -297,7 +280,6 @@ enum AgentTools {
         if timer.canContinueSession { result["can_continue_finished_session"] = true }
         return result
     }
-
     private static func history(days: Int) throws -> JSON {
         let stats = try timer.stats
         let list: [JSON] = (0..<min(365, max(1, days))).map { offset in
@@ -318,19 +300,15 @@ enum AgentTools {
                 return ["id": category.id, "name": category.name, "blocked": on, "custom": category.isCustom,
                         "sites": category.domains.map { ["domain": $0, "blocked": on && !blocker.settings.excludedDomains.contains($0)] as JSON }] as JSON
             },
-            "own_sites": blocker.settings.customSites,
-            "blocked_during_sessions": blocker.blockedSites,
-            "locked": blocker.isLocked,
-            "setup_needed": !blocker.helperInstalled,
+            "own_sites": blocker.settings.customSites, "blocked_during_sessions": blocker.blockedSites,
+            "locked": blocker.isLocked, "setup_needed": !blocker.helperInstalled,
         ]
     }
-
     private static func findCategory(_ query: String?) throws -> BlockCategory {
         let q = (query ?? "").trimmingCharacters(in: .whitespaces).lowercased()
         if let match = blocker.allCategories.first(where: { $0.id.lowercased() == q || $0.name.lowercased() == q }) { return match }
         throw ToolError("No category called \"\(query ?? "")\". Categories: \(blocker.allCategories.map(\.name).joined(separator: ", ")).")
     }
-
     private static func musicState() -> JSON {
         let music = MusicController.shared
         var result: JSON = ["playing": music.isPlaying, "controls_shown": Pref.musicEnabled.bool,
@@ -340,11 +318,9 @@ enum AgentTools {
     }
 
     // MARK: Settings (described by the Pref registry)
-
     private static var agentSettings: [(pref: Pref, key: String, kind: Pref.Kind, about: String)] {
         Pref.allCases.compactMap { pref in pref.agent.map { (pref, $0.key, $0.kind, $0.about) } }
     }
-
     private static func settingsSnapshot() -> JSON {
         var values: JSON = [:], schema: JSON = [:]
         for s in agentSettings {
