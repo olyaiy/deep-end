@@ -86,15 +86,14 @@ final class StatsStore {
         if persists, let data = try? JSONEncoder().encode(stats) { UserDefaults.standard.set(data, forKey: "stats.\(stats.day)") }
     }
 
-    /// Session names from the last `days` days with their total time, most recent first.
+    /// Session names from the last `days` days, most recent first.
     func recentTitles(days: Int = 14) -> [RecentTitle] {
         var byTitle: [String: RecentTitle] = [:]
         for offset in 0..<days {
             for entry in day(offset).entries {
                 let title = entry.intention.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !title.isEmpty else { continue }
-                var item = byTitle[title.lowercased()] ?? RecentTitle(title: title, seconds: 0, lastUsed: .distantPast)
-                item.seconds += entry.seconds
+                var item = byTitle[title.lowercased()] ?? RecentTitle(title: title, lastUsed: .distantPast)
                 if entry.endedAt > item.lastUsed { item.lastUsed = entry.endedAt; item.title = title }
                 byTitle[title.lowercased()] = item
             }
@@ -105,7 +104,6 @@ final class StatsStore {
 
 struct RecentTitle: Equatable {
     var title: String
-    var seconds: TimeInterval
     var lastUsed: Date
 }
 

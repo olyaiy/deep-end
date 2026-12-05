@@ -345,15 +345,25 @@ private struct SuggestionList: View {
                         HStack(spacing: 6) {
                             Capsule().fill(selected ? Theme.red : .clear).frame(width: 3, height: 14)
                             Text(highlighted(item.title)).font(.system(size: 13.5)).lineLimit(1).truncationMode(.tail)
-                            Spacer(minLength: 8)
-                            Text(DailyStats.durationText(item.seconds)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.tertiary)
+                            Spacer(minLength: 0)
                         }
-                        .padding(.leading, -9).frame(height: 24).contentShape(Rectangle())
+                        .padding(.leading, -9).frame(height: 23).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).pointerStyle(.link)
                 }
             }
+            HStack(spacing: 5) {
+                key("↑↓"); Text("choose")
+                key("tab").padding(.leading, 6); Text("fill in")
+                key("↩").padding(.leading, 6); Text("use")
+            }
+            .font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 4)
         }
+    }
+
+    private func key(_ label: String) -> some View {
+        Text(label).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 4).frame(minWidth: 16, minHeight: 15)
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.tertiary, lineWidth: 1))
     }
 
     /// The letters typed so far stand out; the rest of the name is quieter.
