@@ -280,9 +280,8 @@ private struct TitleView: View {
                     titleText(size: 15).truncationMode(.tail)
                 }
                 .contentTransition(.opacity)
-                if highlight {
-                    Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).transition(.opacity)
-                }
+                // Always in the layout, only shown on hover, so hovering never shrinks the name to make room.
+                Image(systemName: "pencil").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).opacity(highlight ? 1 : 0)
             }
             .padding(.horizontal, 6).padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(highlight ? Theme.fill : .clear))
@@ -300,7 +299,7 @@ private struct TitleView: View {
         @Bindable var ui = ui
         let suggestions = ui.suggestions
         return TextField("What are you working on?", text: $ui.titleDraft)
-            .textFieldStyle(.plain).font(.system(size: 17, weight: .bold)).lineLimit(1).padding(.horizontal, 6).frame(height: 28)
+            .textFieldStyle(.plain).font(.system(size: 21, weight: .bold)).lineLimit(1).padding(.horizontal, 6).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.fill)
                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.accent.opacity(0.6), lineWidth: 1.5)))
             .padding(.horizontal, -6).focused($fieldFocused)

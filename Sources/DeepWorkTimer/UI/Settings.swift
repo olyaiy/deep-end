@@ -1,6 +1,14 @@
 import ServiceManagement
 import SwiftUI
 
+/// Opening Deep End at login, through macOS's own login items (so it shows in System Settings › General › Login Items).
+enum LoginItem {
+    static var enabled: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set { try? newValue ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
+    }
+}
+
 @MainActor
 enum SettingsWindow {
     private static var window: NSWindow?
@@ -38,7 +46,7 @@ struct SettingsView: View {
     @AppStorage(.playSound) private var playSound: Bool
     @AppStorage(.showTimeInMenuBar) private var showTimeInMenuBar: Bool
     @AppStorage(.lockBlocklist) private var lockBlocklist: Bool
-    @Local private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @Local private var launchAtLogin = LoginItem.enabled
     private var focus: FocusController { .shared }
 
     var body: some View {
@@ -111,10 +119,7 @@ struct SettingsView: View {
                 Toggle("Show time in menu bar", isOn: $showTimeInMenuBar)
                 Toggle("Lock blocked sites during a session", isOn: $lockBlocklist)
                     .help("You can still block more; unblocking waits until the session ends.")
-                Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { enabled in
-                    try? enabled ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
-                    launchAtLogin = SMAppService.mainApp.status == .enabled
-                }))
+                Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { LoginItem.enabled = $0; launchAtLogin = LoginItem.enabled }))
             }
             UpdatesSection()
             Section {

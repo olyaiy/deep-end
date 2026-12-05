@@ -7,9 +7,27 @@ struct FooterView: View {
     @AppStorage(.dailyGoalMinutes) private var goalMinutes: Int
     @AppStorage(.workMinutes) private var workMinutes: Int
     @AppStorage(.musicEnabled) private var musicEnabled: Bool
+    @AppStorage(.askedOpenAtLogin) private var askedOpenAtLogin: Bool
     private static let goalOptions = [60, 120, 180, 240, 300, 360, 480]
 
     var body: some View {
+        // Asked once, in the footer rather than a dialog; the answer can be changed in settings.
+        if !askedOpenAtLogin && !LoginItem.enabled { loginPrompt } else { today }
+    }
+
+    private var loginPrompt: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "power").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+            Text("Open Deep End when you log in?").font(.system(size: 12.5, weight: .medium))
+            Spacer(minLength: 8)
+            Button("Not now") { askedOpenAtLogin = true }.foregroundStyle(.secondary)
+            Button("Turn on") { LoginItem.enabled = true; askedOpenAtLogin = true }.foregroundStyle(Theme.red).fontWeight(.semibold)
+        }
+        .buttonStyle(.plain).pointerStyle(.link).font(.system(size: 12.5))
+        .padding(.leading, 20).padding(.trailing, 16).frame(height: 44)
+    }
+
+    private var today: some View {
         // The running session's dot fills up as it goes; that's the only part that changes over time.
         TimelineView(.periodic(from: .now, by: timer.phase == .work ? 5 : 3600)) { context in row(plan(at: context.date)) }
     }

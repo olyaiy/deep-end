@@ -9,6 +9,7 @@ struct QuickSettingsView: View {
     @AppStorage(.showTimeInMenuBar) private var showTimeInMenuBar: Bool
     @AppStorage(.shortBreakMinutes) private var shortBreakMinutes: Int
     @AppStorage(.dailyGoalMinutes) private var dailyGoalMinutes: Int
+    @Local private var openAtLogin = LoginItem.enabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -22,6 +23,10 @@ struct QuickSettingsView: View {
                 row("Sound when done", symbol: "speaker.wave.2.fill") { Toggle("", isOn: $playSound).labelsHidden() }
                 Divider().padding(.leading, 30)
                 row("Time in menu bar", symbol: "menubar.rectangle") { Toggle("", isOn: $showTimeInMenuBar).labelsHidden() }
+                Divider().padding(.leading, 30)
+                row("Open at login", symbol: "power") {
+                    Toggle("", isOn: Binding(get: { openAtLogin }, set: { LoginItem.enabled = $0; openAtLogin = LoginItem.enabled })).labelsHidden()
+                }
             }.groupBox()
             VStack(spacing: 0) {
                 row("Break", symbol: "cup.and.saucer.fill") { MiniStepper(value: $shortBreakMinutes, range: 1...60, step: 1) { "\($0) min" } }

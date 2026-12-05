@@ -8,7 +8,7 @@ enum Pref: String, CaseIterable {
     case effectsEnabled, hideDesktopIcons, playSound, showTimeInMenuBar, lockBlocklist, appearance
     case musicEnabled, musicSource, musicOnStart, focusPlaylist, pauseMusicOnBreak
     // App only.
-    case focusMode, wallpaperPath, autoUpdate
+    case focusMode, wallpaperPath, autoUpdate, askedOpenAtLogin
     enum Kind { case int(ClosedRange<Int>), bool, choice([String]), text }
     static let maxWorkMinutes = 120  // longest session the dial can be dragged to
     var defaultValue: Any {
@@ -19,11 +19,11 @@ enum Pref: String, CaseIterable {
         case .sessionsPerLongBreak: 3
         case .dailyGoalMinutes: 240
         case .effectsEnabled, .musicEnabled, .pauseMusicOnBreak, .playSound, .showTimeInMenuBar, .autoUpdate: true
-        case .hideDesktopIcons, .lockBlocklist: false
+        case .hideDesktopIcons, .lockBlocklist, .askedOpenAtLogin: false
         case .focusMode: FocusController.doNotDisturb
         case .musicSource: MusicController.Source.spotify.rawValue
         case .musicOnStart: MusicController.OnStart.nothing.rawValue
-        case .appearance: Appearance.light.rawValue
+        case .appearance: Appearance.dark.rawValue
         case .focusPlaylist, .wallpaperPath: ""
         }
     }
@@ -47,7 +47,7 @@ enum Pref: String, CaseIterable {
         case .musicOnStart: ("music_on_start", .choice(MusicController.OnStart.allCases.map(\.rawValue)), "What music does when a session starts.")
         case .focusPlaylist: ("focus_playlist", .text, "Spotify playlist or album link for music_on_start = playlist.")
         case .pauseMusicOnBreak: ("pause_music_on_break", .bool, "Pause music when a session ends.")
-        case .focusMode, .wallpaperPath, .autoUpdate: nil
+        case .focusMode, .wallpaperPath, .autoUpdate, .askedOpenAtLogin: nil
         }
     }
 
@@ -107,7 +107,7 @@ enum Appearance: String, CaseIterable {
     case system, light, dark
     var title: String { self == .system ? "Auto" : rawValue.capitalized }
     var symbol: String { [.system: "circle.lefthalf.filled", .light: "sun.max.fill", .dark: "moon.fill"][self]! }
-    static var current: Appearance { Appearance(rawValue: Pref.appearance.string) ?? .light }
+    static var current: Appearance { Appearance(rawValue: Pref.appearance.string) ?? .dark }
     @MainActor
     static func apply(_ appearance: Appearance = current) {
         NSApp.appearance = appearance == .system ? nil : NSAppearance(named: appearance == .light ? .aqua : .darkAqua)
