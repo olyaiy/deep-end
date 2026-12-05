@@ -48,8 +48,11 @@ struct DailyStats: Codable, Identifiable {
 final class StatsStore {
     private(set) var days: [String: DailyStats]
     private(set) var todayKey = DailyStats.key(for: Date())
+    /// A store made from given days (in tests) keeps changes in memory only.
+    private let persists: Bool
 
     init(days: [String: DailyStats]? = nil) {
+        persists = days == nil
         self.days = days ?? UserDefaults.standard.dictionaryRepresentation().reduce(into: [:]) { out, item in
             guard item.key.hasPrefix("stats."), let data = item.value as? Data,
                   let stats = try? JSONDecoder().decode(DailyStats.self, from: data) else { return }
@@ -92,7 +95,7 @@ final class StatsStore {
         var stats = today
         change(&stats)
         days[stats.day] = stats
-        if let data = try? JSONEncoder().encode(stats) { UserDefaults.standard.set(data, forKey: "stats.\(stats.day)") }
+        if persists, let data = try? JSONEncoder().encode(stats) { UserDefaults.standard.set(data, forKey: "stats.\(stats.day)") }
     }
 
     /// Session names from the last `days` days with their total time, most recent first.

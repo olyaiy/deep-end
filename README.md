@@ -264,33 +264,19 @@ Swift and SwiftUI, built with Swift Package Manager. No Xcode project.
 
 ```bash
 swift build -c release
-.build/release/DeepWorkTimer --preview            # every state in one window, light and dark
-.build/release/DeepWorkTimer --snapshot ./snaps   # render the screens to PNGs and exit
-.build/release/DeepWorkTimer --showcase docs/screenshots   # retake the README screenshots
+swift test        # the timer, parsers and stats
+./build.sh        # build, install to ~/Applications and relaunch (a running session carries on)
 ```
 
-`--showcase` briefly opens each scene in a real window so it can capture glass and native
-controls exactly. Expect windows to flash on screen for about 20 seconds. All three modes use
-sample data and never touch your settings, Focus or wallpaper.
-
-| File | What it does |
+| Folder (`Sources/DeepWorkTimer/`) | What's in it |
 |---|---|
-| `DeepWorkTimerApp.swift` | App entry point and `deepwork://` commands |
-| `MenuBarController.swift` | The menu bar item and its window, which opens itself when a phase ends |
-| `MenuContentView.swift` | The popover: dial, task, buttons and the Today row |
-| `TimerRing.swift` | The watch-face dial and the menu bar ring |
-| `SessionBar.swift` | Today's sessions laid out against your goal |
-| `TimerModel.swift` | Phases, the countdown (based on an end date, so it survives sleep), daily stats |
-| `SessionEffects.swift` | What happens when a session starts and ends: blocking, Focus, music, wallpaper |
-| `SiteBlocker.swift`, `BlockPickerView.swift` | Site blocking and its picker |
-| `FocusController.swift` | Talks to the Focus helper |
+| `App/` | Entry point, `deepwork://` commands, relaunch, the menu bar item and its window |
+| `Model/` | The timer (an end date, so it survives sleep and restarts), daily stats, settings |
+| `Effects/` | What a session switches on and off: blocking, Focus, wallpaper, desktop icons, music |
+| `Agents/` | The MCP server for AI agents (the app binary run as `deepend-mcp`) and its setup |
+| `Update/` | Checks GitHub for releases, verifies and installs them |
+| `UI/` | The popover, Today row, site picker, history and settings |
 | `Sources/DeepWorkFocus/` | The Focus helper itself |
-| `MusicController.swift`, `MusicFooter.swift` | Spotify and media controls, and their place in the Today row |
-| `HistoryView.swift` | The history grid, summary line and per-task breakdown |
-| `QuickSettingsView.swift`, `SettingsView.swift` | The gear menu and the Settings window |
-| `Theme.swift`, `Prefs.swift` | Colours, buttons, settings keys and defaults |
-| `Snapshot.swift`, `Showcase.swift` | Previews, snapshots and README screenshots |
-| `Updater.swift` | Checks GitHub for releases, verifies and installs them |
 | `Sources/DeepEndRelease/` | Signs release zips (used by `release.sh`) |
 
 ### Releasing

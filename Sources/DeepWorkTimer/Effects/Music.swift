@@ -151,13 +151,6 @@ final class MusicController {
         }
     }
 
-    /// Fakes a track for the showcase.
-    func preview(track: Track?, playing: Bool) {
-        spotifyRunning = true
-        self.track = track
-        isPlaying = playing
-    }
-
     private func refreshSoon() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.refresh() }
     }

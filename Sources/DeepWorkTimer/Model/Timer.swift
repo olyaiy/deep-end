@@ -52,7 +52,7 @@ final class TimerModel {
     /// Called when a phase ends on its own (the popover opens to say so).
     @ObservationIgnored var onPhaseEnded: (() -> Void)?
 
-    /// Preview models (for the showcase and tests) never touch the real Focus, wallpaper or saved state.
+    /// Test models never touch the real Focus, wallpaper or saved state.
     @ObservationIgnored private let isLive: Bool
     @ObservationIgnored private var deadline: Timer?
     @ObservationIgnored private var persistScheduled = false
@@ -101,6 +101,25 @@ final class TimerModel {
         let total = Int(interval.rounded(.up))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// "45", "45m", "1:30", "1h30", "1h 30m", "1.5h" → minutes.
+    static func parseMinutes(_ raw: String) -> Int? {
+        var s = raw.lowercased().replacingOccurrences(of: " ", with: "")
+        if let colon = s.firstIndex(of: ":") {
+            guard let h = Int(s[..<colon]), let m = Int(s[s.index(after: colon)...]), m < 60 else { return nil }
+            return h * 60 + m
+        }
+        func dropUnit(_ text: inout String) { if text.hasSuffix("min") { text.removeLast(3) } else if text.hasSuffix("m") { text.removeLast() } }
+        if let h = s.firstIndex(of: "h") {
+            guard let hours = Double(s[..<h]) else { return nil }
+            var rest = String(s[s.index(after: h)...])
+            dropUnit(&rest)
+            guard let mins = rest.isEmpty ? 0 : Int(rest), mins >= 0 else { return nil }
+            return Int((hours * 60).rounded()) + mins
+        }
+        dropUnit(&s)
+        return Int(s)
     }
 
     // MARK: Commands (shared by the popover, deepwork:// links and agents)
@@ -257,7 +276,7 @@ final class TimerModel {
     }
 
     private func announceEnd(sound: String) {
-        if Pref.playSound.bool { NSSound(named: sound)?.play() }
+        if isLive && Pref.playSound.bool { NSSound(named: sound)?.play() }
         onPhaseEnded?()
     }
 
@@ -300,7 +319,7 @@ final class TimerModel {
         deadline = timer
     }
 
-    private func deadlinePassed() {
+    func deadlinePassed() {
         let now = Date()
         if pendingBreak != nil, let since = state.pendingBreakSince,
            now.timeIntervalSince(since) >= TimeInterval(pendingBreakMinutes() * 60) {

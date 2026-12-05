@@ -264,28 +264,9 @@ private struct DialView: View {
 
     private func commit() {
         defer { ui.editingTime = false }
-        guard let minutes = Self.parseMinutes(ui.timeDraft) else { return }
+        guard let minutes = TimerModel.parseMinutes(ui.timeDraft) else { return }
         let clamped = min(Pref.maxWorkMinutes, max(1, minutes))
         if p.phase == .idle { workMinutes = clamped } else if p.phase == .work { timer.setRemaining(TimeInterval(clamped * 60)) }
-    }
-
-    /// "45", "45m", "1:30", "1h30", "1h 30m", "1.5h" → minutes.
-    static func parseMinutes(_ raw: String) -> Int? {
-        var s = raw.lowercased().replacingOccurrences(of: " ", with: "")
-        if let colon = s.firstIndex(of: ":") {
-            guard let h = Int(s[..<colon]), let m = Int(s[s.index(after: colon)...]), m < 60 else { return nil }
-            return h * 60 + m
-        }
-        func dropUnit(_ text: inout String) { if text.hasSuffix("min") { text.removeLast(3) } else if text.hasSuffix("m") { text.removeLast() } }
-        if let h = s.firstIndex(of: "h") {
-            guard let hours = Double(s[..<h]) else { return nil }
-            var rest = String(s[s.index(after: h)...])
-            dropUnit(&rest)
-            guard let mins = rest.isEmpty ? 0 : Int(rest), mins >= 0 else { return nil }
-            return Int((hours * 60).rounded()) + mins
-        }
-        dropUnit(&s)
-        return Int(s)
     }
 }
 

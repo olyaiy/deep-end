@@ -9,7 +9,6 @@ enum Main {
         if URL(fileURLWithPath: CommandLine.arguments[0]).lastPathComponent == AgentPaths.bridgeName { MCPBridge.run() }
         MainActor.assumeIsolated {
             Pref.registerDefaults()
-            Showcase.runIfRequested()
             let app = NSApplication.shared
             let delegate = AppDelegate()
             app.delegate = delegate
