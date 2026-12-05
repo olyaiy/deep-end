@@ -26,6 +26,19 @@ struct TimerTests {
         #expect(abs(timer.remaining() - 1800) < 1 && abs(timer.elapsed() - 2400) < 1)
     }
 
+    @Test func oldTitleGoesBackToTheDefault() {
+        let timer = TimerModel(stats: StatsStore(days: [:]), live: false)
+        timer.intention = "Reading"
+        timer.forgetStaleTitle(now: Date().addingTimeInterval(1))
+        #expect(timer.intention == "Reading")
+        timer.forgetStaleTitle(now: Date().addingTimeInterval(86_400))  // the next day
+        #expect(timer.intention == "")
+        let busy = running()
+        busy.intention = "Writing"
+        busy.forgetStaleTitle(now: Date().addingTimeInterval(86_400))  // never mid-session
+        #expect(busy.intention == "Writing")
+    }
+
     @Test func stopLogsAnEarlyFinish() throws {
         let timer = running()
         timer.stop()

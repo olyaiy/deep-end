@@ -36,8 +36,12 @@ final class TimerModel {
     static weak var live: TimerModel?
     private(set) var state = TimerState() { didSet { if state != oldValue { stateChanged() } } }
     var intention = UserDefaults.standard.string(forKey: "lastIntention") ?? "" {
-        didSet { if isLive { UserDefaults.standard.set(intention, forKey: "lastIntention") } }
+        didSet {
+            intentionSetAt = Date()
+            if isLive { UserDefaults.standard.set(intention, forKey: "lastIntention"); UserDefaults.standard.set(intentionSetAt, forKey: "lastIntentionAt") }
+        }
     }
+    @ObservationIgnored private var intentionSetAt = UserDefaults.standard.object(forKey: "lastIntentionAt") as? Date ?? .distantPast
     let stats: StatsStore
     /// Called when a phase ends on its own (the popover opens to say so).
     @ObservationIgnored var onPhaseEnded: (() -> Void)?
@@ -52,6 +56,7 @@ final class TimerModel {
         isLive = live
         guard live else { return }
         TimerModel.live = self
+        forgetStaleTitle()
         dayObserver = NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { TimerModel.live?.dayChanged() }
         }
@@ -285,7 +290,14 @@ final class TimerModel {
         scheduleDeadline()
     }
 
+    /// Overnight, or after hours away, an idle timer goes back to "Deep Work" instead of carrying the old name.
+    func forgetStaleTitle(now: Date = Date()) {
+        guard phase == .idle, !intention.isEmpty else { return }
+        let lastUsed = max(intentionSetAt, stats.today.entries.last?.endedAt ?? .distantPast)
+        if !Calendar.current.isDate(lastUsed, inSameDayAs: now) || now.timeIntervalSince(lastUsed) > 4 * 3600 { intention = "" }
+    }
     private func dayChanged() {
+        forgetStaleTitle()
         guard stats.checkDay() else { return }
         setPendingBreak(nil)
     }

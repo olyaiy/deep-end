@@ -8,6 +8,7 @@ final class PopoverState {
     var timeDraft = ""
     var editingTitle = false
     var titleDraft = ""
+    private var titleBefore = ""
     var recents: [RecentTitle] = []
     var selected: Int?
     /// "End" was clicked: the buttons ask to confirm before the session is cut short.
@@ -28,6 +29,7 @@ final class PopoverState {
 
     func beginTitleEdit(_ timer: TimerModel) {
         titleDraft = timer.intention
+        titleBefore = titleDraft
         recents = timer.stats.recentTitles()
         selected = nil
         editingTitle = true
@@ -38,11 +40,11 @@ final class PopoverState {
         editingTitle = false
     }
 
-    /// Recent session names matching what's typed, most recent first.
+    /// Recent session names matching what's typed, most recent first; all of them until the name is changed.
     var suggestions: [RecentTitle] {
-        let draft = titleDraft.trimmingCharacters(in: .whitespaces)
+        let draft = titleDraft.trimmingCharacters(in: .whitespaces), untouched = titleDraft == titleBefore
         return Array(recents.filter {
-            $0.title.caseInsensitiveCompare(draft) != .orderedSame && (draft.isEmpty || $0.title.localizedCaseInsensitiveContains(draft))
+            $0.title.caseInsensitiveCompare(draft) != .orderedSame && (draft.isEmpty || untouched || $0.title.localizedCaseInsensitiveContains(draft))
         }.prefix(3))
     }
 }

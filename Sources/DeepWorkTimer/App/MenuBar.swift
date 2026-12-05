@@ -40,6 +40,7 @@ final class MenuBarController: NSObject {
     /// `focus: false` shows it without taking the keyboard (used when a timer finishes on its own).
     func show(focus: Bool = true) {
         if !popover.isOpen {
+            timer.forgetStaleTitle()
             // The content only exists while the window is open; build it before placing the window.
             popover.isOpen = true
             panel.contentViewController?.view.layoutSubtreeIfNeeded()
