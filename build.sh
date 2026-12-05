@@ -13,8 +13,9 @@ swift build -c release
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp .build/release/DeepWorkTimer "$OUT/Contents/MacOS/DeepWorkTimer"
-# The MCP server for AI agents (Claude Code, Claude, Codex); see Settings › AI agents.
-cp .build/release/DeepEndMCP "$OUT/Contents/MacOS/deepend-mcp"
+# The MCP server for AI agents (Claude Code, Claude, Codex) is the app itself run under
+# this name; see Settings › AI agents and AgentControl.swift.
+ln -s DeepWorkTimer "$OUT/Contents/MacOS/deepend-mcp"
 cp Resources/Info.plist "$OUT/Contents/Info.plist"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$OUT/Contents/Resources/AppIcon.icns"
 # Logos for the built-in blocklist sites (shown in the popover and the picker).

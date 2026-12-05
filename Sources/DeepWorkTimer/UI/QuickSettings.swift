@@ -3,13 +3,13 @@ import SwiftUI
 /// The small settings popover from the gear in the popover's corner: the
 /// things worth changing often. Everything else is in the full Settings window.
 struct QuickSettingsView: View {
-    @AppStorage(Prefs.Key.appearance) private var appearance = Appearance.light.rawValue
-    @AppStorage(Prefs.Key.effectsEnabled) private var effectsEnabled = true
-    @AppStorage(Prefs.Key.hideDesktopIcons) private var hideDesktopIcons = false
-    @AppStorage(Prefs.Key.playSound) private var playSound = true
-    @AppStorage(Prefs.Key.showTimeInMenuBar) private var showTimeInMenuBar = true
-    @AppStorage(Prefs.Key.shortBreakMinutes) private var shortBreakMinutes = 10
-    @AppStorage(Prefs.Key.dailyGoalMinutes) private var dailyGoalMinutes = 240
+    @AppStorage(.appearance) private var appearance: String
+    @AppStorage(.effectsEnabled) private var effectsEnabled: Bool
+    @AppStorage(.hideDesktopIcons) private var hideDesktopIcons: Bool
+    @AppStorage(.playSound) private var playSound: Bool
+    @AppStorage(.showTimeInMenuBar) private var showTimeInMenuBar: Bool
+    @AppStorage(.shortBreakMinutes) private var shortBreakMinutes: Int
+    @AppStorage(.dailyGoalMinutes) private var dailyGoalMinutes: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -70,7 +70,7 @@ struct QuickSettingsView: View {
                 .buttonStyle(.borderless)
                 .pointerStyle(.link)
             }
-            HistoryView(compact: true, weeks: 14)
+            HistoryView(stats: TimerModel.live?.stats ?? StatsStore(), compact: true, weeks: 14)
         }
         .padding(10)
         .groupBox()

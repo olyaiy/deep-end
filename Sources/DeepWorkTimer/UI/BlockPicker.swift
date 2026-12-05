@@ -8,8 +8,8 @@ import SwiftUI
 struct BlockPickerView: View {
     /// When the running session ends. Set while a session is blocking sites.
     var lockedUntil: Date?
-    @ObservedObject var blocker = SiteBlocker.shared
-    @StateObject private var ui = BlockPickerUI()
+    @Local private var ui = BlockPickerUI()
+    private var blocker: SiteBlocker { .shared }
 
     private var locked: Bool { lockedUntil != nil }
     private var query: String { ui.newSite.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -27,7 +27,7 @@ struct BlockPickerView: View {
                     .padding(.bottom, 8)
             }
             // One field: type to find a site or category, Return to block it.
-            SiteField(placeholder: "Add a site, or search", icon: "magnifyingglass", text: $ui.newSite) { blocker.add(site: $0) }
+            SiteField(placeholder: "Add a site, or search", icon: "magnifyingglass", text: Bindable(ui).newSite) { blocker.add(site: $0) }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
                 .disabled(!blocker.settings.enabled)
@@ -148,7 +148,7 @@ struct BlockPickerView: View {
             // Mid-session blocking can't be switched off, so the switch steps aside
             // (a disabled switch reads as "off").
             if !(locked && blocker.settings.enabled) {
-                Toggle("Block distractions", isOn: $blocker.settings.enabled)
+                Toggle("Block distractions", isOn: Bindable(blocker).settings.enabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()
@@ -194,7 +194,7 @@ struct BlockPickerView: View {
         if ui.addingCategory {
             HStack(spacing: 12) {
                 Image(systemName: "folder.badge.plus").foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
-                TextField("Category name", text: $ui.newCategoryName)
+                TextField("Category name", text: Bindable(ui).newCategoryName)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .onSubmit(createCategory)
@@ -237,13 +237,14 @@ struct BlockPickerView: View {
     }
 }
 
-/// UI-only state (no @State: its macro needs full Xcode).
-final class BlockPickerUI: ObservableObject {
-    @Published var expanded: Set<String> = []
-    @Published var newSite = ""
-    @Published var newCategoryName = ""
-    @Published var addingCategory = false
-    @Published var categoryInputs: [String: String] = [:]
+/// The picker's own state, shared with its rows.
+@Observable
+final class BlockPickerUI {
+    var expanded: Set<String> = []
+    var newSite = ""
+    var newCategoryName = ""
+    var addingCategory = false
+    var categoryInputs: [String: String] = [:]
 }
 
 // MARK: Rows
@@ -252,11 +253,11 @@ final class BlockPickerUI: ObservableObject {
 /// unblocks it; the arrow opens it to show (and allow) individual sites.
 private struct CategoryRow: View {
     let category: BlockCategory
-    @ObservedObject var ui: BlockPickerUI
+    let ui: BlockPickerUI
     var locked = false
     /// Open while searching, so matching sites are visible.
     var forceOpen = false
-    @ObservedObject var blocker = SiteBlocker.shared
+    private var blocker: SiteBlocker { .shared }
 
     private var isOn: Bool { blocker.isOn(category) }
     private var isExpanded: Bool { forceOpen || ui.expanded.contains(category.id) }
@@ -276,9 +277,9 @@ private struct CategoryRow: View {
                             logos(spread: hovered)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(category.name).font(.system(size: 13.5, weight: .medium))
-                                Text(lockNudge.value ? "Locked until the session ends" : countText)
+                                Text(lockNudge ? "Locked until the session ends" : countText)
                                     .font(.system(size: 11))
-                                    .foregroundStyle(lockNudge.value ? AnyShapeStyle(Theme.red) : isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                                    .foregroundStyle(lockNudge ? AnyShapeStyle(Theme.red) : isOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
                                     .monospacedDigit()
                                     .contentTransition(.opacity)
                             }
@@ -313,7 +314,7 @@ private struct CategoryRow: View {
                 .padding(.horizontal, 8)
                 .frame(height: 42)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hovered || isExpanded ? Theme.fill : .clear))
-                .animation(Theme.spring, value: lockNudge.value)
+                .animation(Theme.spring, value: lockNudge)
             }
 
             if isExpanded {
@@ -327,12 +328,12 @@ private struct CategoryRow: View {
     }
 
     /// Briefly says why a click did nothing, instead of silently ignoring it.
-    @StateObject private var lockNudge = Flag()
+    @Local private var lockNudge = false
 
     private func toggle() {
         guard canToggle else {
-            lockNudge.value = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { lockNudge.value = false }
+            lockNudge = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { lockNudge = false }
             NSSound.beep()
             return
         }
@@ -477,7 +478,7 @@ private struct SiteField: View {
     var icon = "plus.circle.fill"
     @Binding var text: String
     let onAdd: (String) -> Bool
-    @StateObject private var invalid = Flag()
+    @Local private var invalid = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -488,24 +489,22 @@ private struct SiteField: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
                 .onSubmit(submit)
-                .onChange(of: text) { invalid.value = false }
-            if invalid.value {
+                .onChange(of: text) { invalid = false }
+            if invalid {
                 Text("Not a website").font(.system(size: 11)).foregroundStyle(.orange)
             }
         }
         .padding(.horizontal, 10)
         .frame(height: 30)
         .background(Capsule().fill(Theme.fill))
-        .overlay(Capsule().strokeBorder(invalid.value ? Color.orange.opacity(0.6) : .clear))
+        .overlay(Capsule().strokeBorder(invalid ? Color.orange.opacity(0.6) : .clear))
     }
 
     private func submit() {
         guard !text.isEmpty else { return }
-        if onAdd(text) { text = "" } else { invalid.value = true }
+        if onAdd(text) { text = "" } else { invalid = true }
     }
 }
-
-final class Flag: ObservableObject { @Published var value = false }
 
 private struct SectionLabel: View {
     let title: String
@@ -518,48 +517,5 @@ private struct SectionLabel: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 8)
             .padding(.bottom, 2)
-    }
-}
-
-/// Lays children out left to right, wrapping onto new lines.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 6
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
-        let width = rows.map { $0.width }.max() ?? 0
-        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
-        return CGSize(width: proposal.width ?? width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in arrange(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX
-            for i in row.indices {
-                let size = subviews[i].sizeThatFits(.unspecified)
-                subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = [Row()]
-        for i in subviews.indices {
-            let size = subviews[i].sizeThatFits(.unspecified)
-            if !rows[rows.count - 1].indices.isEmpty && rows[rows.count - 1].width + spacing + size.width > width {
-                rows.append(Row())
-            }
-            var row = rows[rows.count - 1]
-            row.width += (row.indices.isEmpty ? 0 : spacing) + size.width
-            row.height = max(row.height, size.height)
-            row.indices.append(i)
-            rows[rows.count - 1] = row
-        }
-        return rows.filter { !$0.indices.isEmpty }
     }
 }

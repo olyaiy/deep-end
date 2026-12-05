@@ -1,5 +1,5 @@
 import AppKit
-import Combine
+import Observation
 
 /// A named group of sites you can block together.
 struct BlockCategory: Codable, Identifiable, Hashable {
@@ -49,68 +49,52 @@ extension BlockCategory {
 /// Blocks sites during focus sessions by writing them into a marked section of
 /// /etc/hosts. That needs root, so a tiny helper is installed once (with an
 /// admin password prompt) and a sudoers rule lets this user run just that helper.
-@MainActor
-final class SiteBlocker: ObservableObject {
+@MainActor @Observable
+final class SiteBlocker {
     static let shared = SiteBlocker()
 
-    @Published var settings: BlockSettings {
+    var settings: BlockSettings {
         didSet {
-            save()
+            if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
             if isBlocking { apply() }
         }
     }
-    @Published private(set) var helperInstalled = false
-    @Published private(set) var lastError: String?
+    private(set) var helperInstalled = false
+    private(set) var lastError: String?
 
     nonisolated static let helperPath = "/usr/local/libexec/deepwork-block"
-    private static let settingsKey = "block.settings"
-    private let activeKey = "block.active"
-    private var isBlocking: Bool { UserDefaults.standard.bool(forKey: activeKey) }
+    private static let settingsKey = "block.settings", activeKey = "block.active"
+    private var isBlocking: Bool { UserDefaults.standard.bool(forKey: Self.activeKey) }
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
-           let decoded = try? JSONDecoder().decode(BlockSettings.self, from: data) {
-            settings = decoded
-        } else {
-            settings = BlockSettings()
-        }
+        settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(BlockSettings.self, from: $0) } ?? BlockSettings()
         refreshHelperStatus()
-    }
-
-    private func save() {
-        if let data = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(data, forKey: Self.settingsKey)
-        }
     }
 
     // MARK: Derived
 
     var allCategories: [BlockCategory] { BlockCategory.builtIn + settings.customCategories }
-
     func isOn(_ category: BlockCategory) -> Bool { settings.enabledCategories.contains(category.id) }
-
-    func activeCount(in category: BlockCategory) -> Int {
-        category.domains.filter { !settings.excludedDomains.contains($0) }.count
-    }
+    func activeCount(in category: BlockCategory) -> Int { category.domains.filter { !settings.excludedDomains.contains($0) }.count }
 
     /// Every site that will be blocked, as typed (without www./m. variants).
     var blockedSites: [String] {
         guard settings.enabled else { return [] }
-        var seen = Set<String>(), out: [String] = []
+        var seen = Set<String>()
         let fromCategories = allCategories.filter(isOn).flatMap(\.domains).filter { !settings.excludedDomains.contains($0) }
-        for d in fromCategories + settings.customSites where seen.insert(d).inserted { out.append(d) }
-        return out
+        return (fromCategories + settings.customSites).filter { seen.insert($0).inserted }
     }
+
+    /// Blocking will actually happen in a session: something's chosen and the helper is set up.
+    var isLive: Bool { settings.enabled && helperInstalled && !blockedSites.isEmpty }
+
+    /// With "Lock blocked sites" on, nothing can be unblocked until the running session ends.
+    var isLocked: Bool { Pref.lockBlocklist.bool && TimerModel.live?.phase == .work }
 
     // MARK: Editing
 
-    func toggle(_ category: BlockCategory) {
-        if isOn(category) { settings.enabledCategories.remove(category.id) } else { settings.enabledCategories.insert(category.id) }
-    }
-
-    func toggle(domain: String) {
-        if settings.excludedDomains.contains(domain) { settings.excludedDomains.remove(domain) } else { settings.excludedDomains.insert(domain) }
-    }
+    func toggle(_ category: BlockCategory) { settings.enabledCategories.formSymmetricDifference([category.id]) }
+    func toggle(domain: String) { settings.excludedDomains.formSymmetricDifference([domain]) }
 
     /// Adds a site to your list (or to a custom category). Returns false if it isn't a valid domain.
     @discardableResult
@@ -148,7 +132,7 @@ final class SiteBlocker: ObservableObject {
     }
 
     /// "https://www.Reddit.com/r/foo" → "reddit.com". Nil if it doesn't look like a domain.
-    static func normalize(_ raw: String) -> String? {
+    nonisolated static func normalize(_ raw: String) -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let url = URL(string: s.contains("://") ? s : "https://" + s), let host = url.host() { s = host }
         if s.hasPrefix("www.") { s.removeFirst(4) }
@@ -160,41 +144,28 @@ final class SiteBlocker: ObservableObject {
     // MARK: Enforcement
 
     func apply() {
-        UserDefaults.standard.set(true, forKey: activeKey)
+        UserDefaults.standard.set(true, forKey: Self.activeKey)
         let sites = blockedSites
         guard helperInstalled else { return }
         // Cover the common variants a browser might hit.
         let hosts = sites.flatMap { d in d.split(separator: ".").count > 2 ? [d] : [d, "www." + d, "m." + d, "mobile." + d] }
-        runHelper(sites.isEmpty ? ["clear"] : ["apply"], input: hosts.joined(separator: "\n"))
+        runHelper(sites.isEmpty ? "clear" : "apply", input: hosts.joined(separator: "\n"))
     }
 
     func clear() {
         let wasActive = isBlocking
-        UserDefaults.standard.set(false, forKey: activeKey)
-        guard wasActive, helperInstalled else { return }
-        runHelper(["clear"], input: "")
+        UserDefaults.standard.set(false, forKey: Self.activeKey)
+        if wasActive && helperInstalled { runHelper("clear", input: "") }
     }
 
-    private func runHelper(_ args: [String], input: String) {
-        Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
-            process.arguments = ["-n", Self.helperPath] + args
-            let stdin = Pipe(), stderr = Pipe()
-            process.standardInput = stdin
-            process.standardError = stderr
-            process.standardOutput = FileHandle.nullDevice
+    private func runHelper(_ command: String, input: String) {
+        Task {
             do {
-                try process.run()
-                stdin.fileHandleForWriting.write(Data(input.utf8))
-                try stdin.fileHandleForWriting.close()
-                process.waitUntilExit()
-                let message = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                let failed = process.terminationStatus != 0
-                if failed { NSLog("DWT blocker %@ failed: %@", args.joined(separator: " "), message) }
-                await MainActor.run { SiteBlocker.shared.lastError = failed ? "Couldn't update blocked sites." : nil }
+                try await Shell.run("/usr/bin/sudo", ["-n", Self.helperPath, command], input: input)
+                lastError = nil
             } catch {
-                NSLog("DWT blocker couldn't run: %@", error.localizedDescription)
+                NSLog("Deep End blocker %@ failed: %@", command, String(describing: error))
+                lastError = "Couldn't update blocked sites."
             }
         }
     }
@@ -208,42 +179,31 @@ final class SiteBlocker: ObservableObject {
 
     /// Installs the helper and sudoers rule. macOS shows its own admin password prompt.
     func installHelper() {
-        let fm = FileManager.default
-        guard let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let dir = support.appendingPathComponent("DeepWorkTimer", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let helper = dir.appendingPathComponent("deepwork-block")
-        let installer = dir.appendingPathComponent("install-blocker.sh")
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("DeepWorkTimer", isDirectory: true)
+        let helper = dir.appendingPathComponent("deepwork-block"), installer = dir.appendingPathComponent("install-blocker.sh")
         do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Self.helperScript.write(to: helper, atomically: true, encoding: .utf8)
             try Self.installScript(user: NSUserName(), helper: helper.path).write(to: installer, atomically: true, encoding: .utf8)
         } catch {
             lastError = "Couldn't prepare the installer."
             return
         }
+        // osascript shows the standard admin password prompt.
         let source = "do shell script \"/bin/sh \" & quoted form of \"\(installer.path)\" with administrator privileges"
-        Task.detached {
-            // osascript shows the standard admin password prompt.
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", source]
-            let stderr = Pipe()
-            process.standardError = stderr
-            try? process.run()
-            process.waitUntilExit()
-            let message = String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            let cancelled = message.contains("-128")
-            let failed = process.terminationStatus != 0 && !cancelled
-            if failed { NSLog("DWT blocker install failed: %@", message) }
-            await MainActor.run {
-                let blocker = SiteBlocker.shared
-                blocker.refreshHelperStatus()
-                if failed {
-                    blocker.lastError = "Setup failed."
-                } else if blocker.helperInstalled {
-                    blocker.lastError = nil
-                    if blocker.isBlocking { blocker.apply() }
-                }
+        Task {
+            var failed = false
+            do { try await Shell.run("/usr/bin/osascript", ["-e", source]) } catch let error as Shell.Failure {
+                failed = !error.output.contains("-128")  // -128: cancelled
+                if failed { NSLog("Deep End blocker install failed: %@", error.output) }
+            } catch { failed = true }
+            refreshHelperStatus()
+            if failed {
+                lastError = "Setup failed."
+            } else if helperInstalled {
+                lastError = nil
+                if isBlocking { apply() }
             }
         }
     }

@@ -47,14 +47,13 @@ enum AgentClient: String, CaseIterable, Identifiable {
     }
 
     /// Adds the server. Returns an error message, or nil on success.
-    func connect() -> String? {
+    func connect() async -> String? {
         let command = AgentPaths.command.path
         switch self {
         case .claudeCode:
             guard let cli = Self.claudeCLI else { return "Claude Code isn't installed." }
-            _ = Self.run(cli, ["mcp", "remove", Self.serverName, "--scope", "user"])
-            let (ok, output) = Self.run(cli, ["mcp", "add", "--scope", "user", Self.serverName, "--", command])
-            return ok ? nil : "Claude Code said: \(output)"
+            _ = await Self.claude(cli, ["mcp", "remove", Self.serverName, "--scope", "user"])
+            return await Self.claude(cli, ["mcp", "add", "--scope", "user", Self.serverName, "--", command])
         case .claudeApp:
             var config = Self.readJSON(Self.claudeAppConfig) ?? [:]
             var servers = config["mcpServers"] as? [String: Any] ?? [:]
@@ -69,12 +68,11 @@ enum AgentClient: String, CaseIterable, Identifiable {
         }
     }
 
-    func disconnect() -> String? {
+    func disconnect() async -> String? {
         switch self {
         case .claudeCode:
             guard let cli = Self.claudeCLI else { return nil }
-            let (ok, output) = Self.run(cli, ["mcp", "remove", Self.serverName, "--scope", "user"])
-            return ok ? nil : "Claude Code said: \(output)"
+            return await Self.claude(cli, ["mcp", "remove", Self.serverName, "--scope", "user"])
         case .claudeApp:
             guard var config = Self.readJSON(Self.claudeAppConfig) else { return nil }
             var servers = config["mcpServers"] as? [String: Any] ?? [:]
@@ -102,18 +100,11 @@ enum AgentClient: String, CaseIterable, Identifiable {
 
     // MARK: Helpers
 
-    private static func run(_ executable: URL, _ args: [String]) -> (Bool, String) {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = args
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        do { try process.run() } catch { return (false, error.localizedDescription) }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return (process.terminationStatus == 0, output)
+    /// Runs the Claude Code CLI off the main thread. Returns an error message, or nil.
+    private static func claude(_ cli: URL, _ args: [String]) async -> String? {
+        do { try await Shell.run(cli.path, args); return nil } catch let error as Shell.Failure {
+            return "Claude Code said: \(error.output)"
+        } catch { return error.localizedDescription }
     }
 
     private static func readJSON(_ url: URL) -> [String: Any]? {
@@ -242,7 +233,7 @@ private struct AgentIcon: View {
 
 /// Settings › AI agents.
 struct AgentsSection: View {
-    @StateObject private var model = AgentsModel()
+    @Local private var model = AgentsModel()
 
     var body: some View {
         Section {
@@ -294,11 +285,11 @@ struct AgentsSection: View {
     }
 }
 
-@MainActor
-final class AgentsModel: ObservableObject {
-    @Published var statuses: [AgentClient: AgentClient.Status] = [:]
-    @Published var message: String?
-    @Published var copied: String?
+@MainActor @Observable
+final class AgentsModel {
+    var statuses: [AgentClient: AgentClient.Status] = [:]
+    var message: String?
+    var copied: String?
 
     func refresh() {
         statuses = Dictionary(uniqueKeysWithValues: AgentClient.allCases.map { ($0, $0.status) })
@@ -306,13 +297,11 @@ final class AgentsModel: ObservableObject {
 
     func connect(_ client: AgentClient) {
         AgentPaths.refreshCommandLink()
-        message = client.connect()
-        refresh()
+        Task { message = await client.connect(); refresh() }
     }
 
     func disconnect(_ client: AgentClient) {
-        message = client.disconnect()
-        refresh()
+        Task { message = await client.disconnect(); refresh() }
     }
 
     func copy(_ text: String, as kind: String) {

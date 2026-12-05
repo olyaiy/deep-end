@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Observation
 
 /// Keeps Deep End up to date from the GitHub repo's releases.
 ///
@@ -9,8 +10,8 @@ import CryptoKit
 /// you published can install itself), and swapped in over this copy. Then the
 /// app restarts into it the same way build.sh does (see Relaunch), so a running
 /// session carries on. Automatic installs wait until no session is running.
-@MainActor
-final class Updater: ObservableObject {
+@MainActor @Observable
+final class Updater {
     static let shared = Updater()
 
     enum Status: Equatable {
@@ -24,8 +25,8 @@ final class Updater: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var status: Status = .idle
-    @Published private(set) var lastChecked = UserDefaults.standard.object(forKey: lastCheckedKey) as? Date
+    private(set) var status: Status = .idle
+    private(set) var lastChecked = UserDefaults.standard.object(forKey: lastCheckedKey) as? Date
 
     nonisolated static let repository = "olyaiy/deep-end"
     static var currentVersion: String {
@@ -45,8 +46,8 @@ final class Updater: ObservableObject {
 
     private static let lastCheckedKey = "updateLastChecked"
     private static let checkInterval: TimeInterval = 6 * 60 * 60
-    private var pending: Staged?
-    private var timer: Timer?
+    @ObservationIgnored private var pending: Staged?
+    @ObservationIgnored private var timer: Timer?
 
     private struct Staged {
         let version: String
@@ -78,17 +79,16 @@ final class Updater: ObservableObject {
     }
 
     private func tick() {
-        guard Prefs.autoUpdate, !isBusy else { return }
-        if pending != nil { return installIfIdle() }
-        if let lastChecked, Date().timeIntervalSince(lastChecked) < Self.checkInterval { return }
-        Task { await check() }
+        guard Pref.autoUpdate.bool, !isBusy else { return }
+        if let lastChecked, pending == nil, Date().timeIntervalSince(lastChecked) < Self.checkInterval { return }
+        Task { pending != nil ? await installIfIdle() : await check() }
     }
 
     /// Asks GitHub for a newer release and, if there is one, downloads and
     /// installs it. Checking by hand installs right away, even mid-session.
     func check(byHand: Bool = false) async {
         guard Self.canUpdate, !isBusy else { return }
-        if pending != nil { return installIfIdle(byHand: byHand) }
+        if pending != nil { return await installIfIdle(byHand: byHand) }
         status = .checking
         do {
             guard let release = try await Self.latestRelease() else {
@@ -109,7 +109,7 @@ final class Updater: ObservableObject {
             status = .downloading(version)
             let folder = try await Self.stage(zip: zip.url, signature: signature.url, version: version)
             pending = Staged(version: version, folder: folder)
-            installIfIdle(byHand: byHand)
+            await installIfIdle(byHand: byHand)
         } catch {
             status = .failed((error as? UpdateError)?.message ?? error.localizedDescription)
         }
@@ -120,7 +120,7 @@ final class Updater: ObservableObject {
         UserDefaults.standard.set(lastChecked, forKey: Self.lastCheckedKey)
     }
 
-    private func installIfIdle(byHand: Bool = false) {
+    private func installIfIdle(byHand: Bool = false) async {
         guard let pending else { return }
         if !byHand, let timer = TimerModel.live, timer.phase != .idle {
             status = .waitingForSession(pending.version)
@@ -128,7 +128,7 @@ final class Updater: ObservableObject {
         }
         status = .installing(pending.version)
         do {
-            try Self.install(from: pending.folder)
+            try await Self.install(from: pending.folder)
             Relaunch.now()
         } catch {
             self.pending = nil
@@ -203,7 +203,7 @@ final class Updater: ObservableObject {
         let archive = dir.appendingPathComponent("update.zip")
         try zipData.write(to: archive)
         let unpacked = dir.appendingPathComponent("unpacked", isDirectory: true)
-        try run("/usr/bin/ditto", ["-x", "-k", archive.path, unpacked.path])
+        try await run("/usr/bin/ditto", ["-x", "-k", archive.path, unpacked.path])
 
         // The version inside must match the release, so an old signed zip can't
         // be passed off as a new one to downgrade the app.
@@ -213,7 +213,7 @@ final class Updater: ObservableObject {
               info?["CFBundleShortVersionString"] as? String == version else {
             throw UpdateError("Version \(version)'s download doesn't match its release.")
         }
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+        try await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
         return unpacked
     }
 
@@ -222,9 +222,9 @@ final class Updater: ObservableObject {
     /// Swaps the new app in over this one, and the Focus helper too if it
     /// changed. Replacing the helper costs its Full Disk Access grant, so an
     /// unchanged one is left alone (the same check as build.sh).
-    private nonisolated static func install(from folder: URL) throws {
+    private nonisolated static func install(from folder: URL) async throws {
         let installed = URL(fileURLWithPath: Bundle.main.bundlePath)
-        try replace(installed, with: folder.appendingPathComponent("Deep End.app"))
+        try await replace(installed, with: folder.appendingPathComponent("Deep End.app"))
 
         let fm = FileManager.default
         let newHelper = folder.appendingPathComponent("Deep Work Focus.app")
@@ -234,14 +234,14 @@ final class Updater: ObservableObject {
            (try? String(contentsOf: newHelper.appendingPathComponent(buildID), encoding: .utf8))
             != (try? String(contentsOf: helper.appendingPathComponent(buildID), encoding: .utf8)) {
             try? fm.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try replace(helper, with: newHelper)
+            try await replace(helper, with: newHelper)
         }
         try? fm.removeItem(at: folder.deletingLastPathComponent())
     }
 
     /// Copies `new` next to `target`, then trades places, putting the old copy
     /// back if the move fails. A running copy carries on until it restarts.
-    private nonisolated static func replace(_ target: URL, with new: URL) throws {
+    private nonisolated static func replace(_ target: URL, with new: URL) async throws {
         let fm = FileManager.default
         let parent = target.deletingLastPathComponent()
         let incoming = parent.appendingPathComponent(".\(target.lastPathComponent).new")
@@ -249,12 +249,12 @@ final class Updater: ObservableObject {
         try? fm.removeItem(at: incoming)
         try? fm.removeItem(at: outgoing)
         do {
-            try run("/usr/bin/ditto", [new.path, incoming.path])
+            try await run("/usr/bin/ditto", [new.path, incoming.path])
         } catch {
             throw UpdateError("Couldn't write to \(parent.path). Move Deep End somewhere you can change, like ~/Applications.")
         }
         // Downloaded by the app itself, so nothing should be quarantined; make sure.
-        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", incoming.path])
+        _ = try? await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", incoming.path])
 
         let exists = fm.fileExists(atPath: target.path)
         if exists { try fm.moveItem(at: target, to: outgoing) }
@@ -267,19 +267,8 @@ final class Updater: ObservableObject {
         try? fm.removeItem(at: outgoing)
     }
 
-    private nonisolated static func run(_ tool: String, _ arguments: [String]) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        let errors = Pipe()
-        process.standardError = errors
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            throw UpdateError("\(URL(fileURLWithPath: tool).lastPathComponent) failed: \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
-        }
+    private nonisolated static func run(_ tool: String, _ arguments: [String]) async throws {
+        do { try await Shell.run(tool, arguments) } catch let error as Shell.Failure { throw UpdateError(error.description) }
     }
 }
 

@@ -23,37 +23,37 @@ enum SettingsWindow {
 }
 
 struct SettingsView: View {
-    @AppStorage(Prefs.Key.workMinutes) private var workMinutes = 50
-    @AppStorage(Prefs.Key.shortBreakMinutes) private var shortBreakMinutes = 10
-    @AppStorage(Prefs.Key.longBreakMinutes) private var longBreakMinutes = 20
-    @AppStorage(Prefs.Key.sessionsPerLongBreak) private var sessionsPerLongBreak = 3
-    @AppStorage(Prefs.Key.dailyGoalMinutes) private var dailyGoalMinutes = 240
-    @AppStorage(Prefs.Key.effectsEnabled) private var effectsEnabled = true
-    @AppStorage(Prefs.Key.hideDesktopIcons) private var hideDesktopIcons = false
-    @AppStorage(Prefs.Key.focusMode) private var focusMode = FocusController.doNotDisturb
-    @AppStorage(Prefs.Key.musicEnabled) private var musicEnabled = true
-    @AppStorage(Prefs.Key.musicSource) private var musicSource = MusicController.Source.spotify.rawValue
-    @AppStorage(Prefs.Key.musicOnStart) private var musicOnStart = MusicController.OnStart.nothing.rawValue
-    @AppStorage(Prefs.Key.focusPlaylist) private var focusPlaylist = ""
-    @AppStorage(Prefs.Key.pauseMusicOnBreak) private var pauseMusicOnBreak = true
-    @AppStorage(Prefs.Key.wallpaperPath) private var wallpaperPath = ""
-    @AppStorage(Prefs.Key.playSound) private var playSound = true
-    @AppStorage(Prefs.Key.showTimeInMenuBar) private var showTimeInMenuBar = true
-    @AppStorage(Prefs.Key.lockBlocklist) private var lockBlocklist = false
+    @AppStorage(.workMinutes) private var workMinutes: Int
+    @AppStorage(.shortBreakMinutes) private var shortBreakMinutes: Int
+    @AppStorage(.longBreakMinutes) private var longBreakMinutes: Int
+    @AppStorage(.sessionsPerLongBreak) private var sessionsPerLongBreak: Int
+    @AppStorage(.dailyGoalMinutes) private var dailyGoalMinutes: Int
+    @AppStorage(.effectsEnabled) private var effectsEnabled: Bool
+    @AppStorage(.hideDesktopIcons) private var hideDesktopIcons: Bool
+    @AppStorage(.focusMode) private var focusMode: String
+    @AppStorage(.musicEnabled) private var musicEnabled: Bool
+    @AppStorage(.musicSource) private var musicSource: String
+    @AppStorage(.musicOnStart) private var musicOnStart: String
+    @AppStorage(.focusPlaylist) private var focusPlaylist: String
+    @AppStorage(.pauseMusicOnBreak) private var pauseMusicOnBreak: Bool
+    @AppStorage(.wallpaperPath) private var wallpaperPath: String
+    @AppStorage(.playSound) private var playSound: Bool
+    @AppStorage(.showTimeInMenuBar) private var showTimeInMenuBar: Bool
+    @AppStorage(.lockBlocklist) private var lockBlocklist: Bool
 
-    @StateObject private var state = SettingsState()
-    @ObservedObject private var focus = FocusController.shared
+    @Local private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    private var focus: FocusController { .shared }
 
     var body: some View {
         Form {
             Section("History") {
-                HistoryView()
+                HistoryView(stats: TimerModel.live?.stats ?? StatsStore())
                     .padding(-16)
                     .padding(.vertical, 4)
             }
 
             Section("Timer") {
-                stepper("Focus", value: $workMinutes, in: 5...Prefs.maxWorkMinutes, step: 5) { "\($0) min" }
+                stepper("Focus", value: $workMinutes, in: 5...Pref.maxWorkMinutes, step: 5) { "\($0) min" }
                 stepper("Short break", value: $shortBreakMinutes, in: 1...60) { "\($0) min" }
                 stepper("Long break", value: $longBreakMinutes, in: 5...90, step: 5) { "\($0) min" }
                 stepper("Long break after", value: $sessionsPerLongBreak, in: 1...8) { $0 == 1 ? "1 session" : "\($0) sessions" }
@@ -72,7 +72,7 @@ struct SettingsView: View {
                     focusStatus
                     LabeledContent("Wallpaper") {
                         HStack(spacing: 10) {
-                            if let thumbnail = WallpaperThumbnail.image(for: Prefs.wallpaperURL ?? DefaultWallpaper.url()) {
+                            if let thumbnail = WallpaperThumbnail.image(for: Pref.wallpaperURL ?? DefaultWallpaper.url()) {
                                 Image(nsImage: thumbnail)
                                     .resizable()
                                     .aspectRatio(contentMode: .fill)
@@ -143,7 +143,10 @@ struct SettingsView: View {
                 Toggle("Show time in menu bar", isOn: $showTimeInMenuBar)
                 Toggle("Lock blocked sites during a session", isOn: $lockBlocklist)
                     .help("You can still block more; unblocking waits until the session ends.")
-                Toggle("Open at login", isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
+                Toggle("Open at login", isOn: Binding(get: { launchAtLogin }, set: { enabled in
+                    try? enabled ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+                    launchAtLogin = SMAppService.mainApp.status == .enabled
+                }))
             }
 
             UpdatesSection()
@@ -237,8 +240,8 @@ struct SettingsView: View {
 
 /// Version, automatic updates from GitHub, and a button to check now (see Updater).
 struct UpdatesSection: View {
-    @AppStorage(Prefs.Key.autoUpdate) private var autoUpdate = true
-    @ObservedObject private var updater = Updater.shared
+    @AppStorage(.autoUpdate) private var autoUpdate: Bool
+    private var updater: Updater { .shared }
 
     var body: some View {
         Section {
@@ -284,18 +287,6 @@ struct UpdatesSection: View {
                 Text("Checked \(checked.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-@MainActor
-final class SettingsState: ObservableObject {
-    @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
-
-    func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {}
-        launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 }
 

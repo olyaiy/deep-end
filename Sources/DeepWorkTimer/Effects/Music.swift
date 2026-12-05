@@ -1,11 +1,12 @@
 import AppKit
+import Observation
 
 /// Music for focus sessions. Spotify is controlled directly (AppleScript), which
 /// also gives the current track and lets a session start your focus playlist.
 /// Without Spotify, or with "Any app" chosen, the controls drive whatever is
 /// playing through macOS's media controls (no track info there).
-@MainActor
-final class MusicController: ObservableObject {
+@MainActor @Observable
+final class MusicController {
     static let shared = MusicController()
 
     enum Source: String, CaseIterable {
@@ -30,20 +31,33 @@ final class MusicController: ObservableObject {
         var artworkURL: URL?
     }
 
-    @Published private(set) var isPlaying = false
-    @Published private(set) var track: Track?
-    @Published private(set) var spotifyRunning = false
-    /// Whether the menu bar window is open.
-    @Published private(set) var isVisible = false
+    private(set) var isPlaying = false
+    private(set) var track: Track?
+    private(set) var spotifyRunning = false
 
-    static let spotifyID = "com.spotify.client"
+    nonisolated static let spotifyID = "com.spotify.client"
     var spotifyInstalled: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.spotifyID) != nil }
 
     /// Spotify when chosen and installed; otherwise system media controls.
-    var usesSpotify: Bool { Prefs.musicSource == .spotify && spotifyInstalled }
+    var usesSpotify: Bool { Source(rawValue: Pref.musicSource.string) != .system && spotifyInstalled }
+    private var onStart: OnStart { OnStart(rawValue: Pref.musicOnStart.string) ?? .nothing }
+    private var playlistURI: String? { Self.spotifyURI(from: Pref.focusPlaylist.string) }
 
-    private let scriptQueue = DispatchQueue(label: "DeepWorkTimer.music")
-    private var poller: Timer?
+    @ObservationIgnored private let scriptQueue = DispatchQueue(label: "DeepWorkTimer.music")
+    @ObservationIgnored private var observers: [Any] = []
+
+    /// Spotify announces every play, pause and track change, so nothing needs polling.
+    private init() {
+        observers.append(DistributedNotificationCenter.default().addObserver(
+            forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { MusicController.shared.refresh() }
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
+            guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == MusicController.spotifyID else { return }
+            MainActor.assumeIsolated { MusicController.shared.refresh() }
+        })
+    }
     /// Set when a session started music, so ending it only pauses what we played.
     /// Kept in UserDefaults so it survives an update mid-session.
     private var playingForSession: Bool {
@@ -55,7 +69,7 @@ final class MusicController: ObservableObject {
 
     func playPause() {
         if usesSpotify {
-            if !spotifyRunning, let uri = Prefs.focusPlaylistURI {
+            if !spotifyRunning, let uri = playlistURI {
                 playSpotify(uri: uri)
             } else {
                 spotify("playpause")
@@ -81,13 +95,13 @@ final class MusicController: ObservableObject {
     /// `continuing`: carrying on a session that just ended, so pick the music
     /// back up rather than starting the playlist over.
     func sessionStarted(continuing: Bool = false) {
-        let choice = continuing && Prefs.musicOnStart == .playlist ? .resume : Prefs.musicOnStart
+        let choice = continuing && onStart == .playlist ? .resume : onStart
         switch choice {
         case .nothing: return
         case .resume:
             usesSpotify ? playSpotify(uri: nil) : SystemMedia.send(.play)
         case .playlist:
-            if usesSpotify, let uri = Prefs.focusPlaylistURI { playSpotify(uri: uri) }
+            if usesSpotify, let uri = playlistURI { playSpotify(uri: uri) }
             else if usesSpotify { playSpotify(uri: nil) }
             else { SystemMedia.send(.play) }
         }
@@ -98,24 +112,12 @@ final class MusicController: ObservableObject {
     func sessionEnded() {
         guard playingForSession else { return }
         playingForSession = false
-        guard Prefs.pauseMusicOnBreak else { return }
+        guard Pref.pauseMusicOnBreak.bool else { return }
         usesSpotify ? spotify("pause") : SystemMedia.send(.pause)
         refreshSoon()
     }
 
     // MARK: Now playing
-
-    /// Polls Spotify while the menu bar window is open.
-    func setVisible(_ visible: Bool) {
-        poller?.invalidate()
-        poller = nil
-        isVisible = visible
-        guard visible else { return }
-        refresh()
-        poller = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated { MusicController.shared.refresh() }
-        }
-    }
 
     func refresh() {
         spotifyRunning = NSRunningApplication.runningApplications(withBundleIdentifier: Self.spotifyID).isEmpty == false
@@ -149,7 +151,7 @@ final class MusicController: ObservableObject {
         }
     }
 
-    /// Fakes a track for design snapshots.
+    /// Fakes a track for the showcase.
     func preview(track: Track?, playing: Bool) {
         spotifyRunning = true
         self.track = track

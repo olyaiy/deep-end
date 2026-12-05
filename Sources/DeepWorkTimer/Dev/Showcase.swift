@@ -17,7 +17,7 @@ enum Showcase {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         // Sample history and music, in memory only (the registration domain is never saved).
-        let history = DesignPreview.sampleHistory()
+        let history = sampleHistory()
         var defaults: [String: Any] = [:]
         for (day, stats) in history {
             if let data = try? JSONEncoder().encode(stats) { defaults["stats.\(day)"] = data }
@@ -41,7 +41,7 @@ enum Showcase {
             print("Showcase written to \(dir.path)")
             exit(0)
         }
-        UserDefaults.standard.register(defaults: [Prefs.Key.appearance: scheme == .dark ? Appearance.dark.rawValue : Appearance.light.rawValue])
+        UserDefaults.standard.register(defaults: [Pref.appearance.rawValue: scheme == .dark ? Appearance.dark.rawValue : Appearance.light.rawValue])
 
         let window = ActiveLookingWindow(contentRect: NSRect(origin: .zero, size: scene.size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -70,13 +70,13 @@ enum Showcase {
 
     private static var scenes: [Scene] {
         let models = Dictionary(uniqueKeysWithValues: sampleModels())
-        let history = DailyStats.history(days: HistoryView.weeks * 7)
+        let history = StatsStore().days
         return [
             Scene(name: "hero", size: CGSize(width: 1000, height: 340)) { scheme in
                 AnyView(Desktop(scheme: scheme) {
                     VStack(alignment: .trailing, spacing: 6) {
                         MenuBar(timeText: "31:24", remaining: 0.63)
-                        Popover { MenuContentView().environmentObject(models["work"]!) }
+                        Popover { popover(models["work"]!) }
                             .padding(.trailing, 100)
                         Spacer(minLength: 0)
                     }
@@ -86,7 +86,7 @@ enum Showcase {
                 AnyView(Desktop(scheme: scheme) {
                     HStack(alignment: .top, spacing: 36) {
                         ForEach(["idle", "work", "break-ready"], id: \.self) { name in
-                            Popover { MenuContentView().environmentObject(models[name]!) }
+                            Popover { popover(models[name]!) }
                         }
                     }
                     .frame(maxHeight: .infinity)
@@ -95,7 +95,7 @@ enum Showcase {
             Scene(name: "blocking", size: CGSize(width: 900, height: 620)) { scheme in
                 AnyView(Desktop(scheme: scheme) {
                     HStack(alignment: .top, spacing: 28) {
-                        Popover { MenuContentView().environmentObject(models["idle"]!) }
+                        Popover { popover(models["idle"]!) }
                         Popover { BlockPickerView() }
                     }
                     .frame(maxHeight: .infinity)
@@ -113,8 +113,8 @@ enum Showcase {
             Scene(name: "music", size: CGSize(width: 900, height: 360)) { scheme in
                 AnyView(Desktop(scheme: scheme) {
                     HStack(alignment: .top, spacing: 28) {
-                        Popover { MenuContentView().environmentObject(models["work"]!) }
-                        Popover { MenuContentView(musicExpanded: true).environmentObject(models["work"]!) }
+                        Popover { popover(models["work"]!) }
+                        Popover { popover(models["work"]!) }
                     }
                     .frame(maxHeight: .infinity)
                 })
@@ -122,19 +122,54 @@ enum Showcase {
         ]
     }
 
+    private static func popover(_ model: TimerModel) -> some View {
+        MenuContentView().environment(model).environment(PopoverState())
+    }
+
     private static func sampleModels() -> [(String, TimerModel)] {
         let now = Date()
-        let today = DailyStats(day: DailyStats.todayKey, sessions: 2, focusSeconds: 6000, entries: [
+        let today = DailyStats(day: DailyStats.key(for: now), sessions: 2, focusSeconds: 6000, entries: [
             .init(intention: "Outline the Q4 planning doc", seconds: 3000, endedAt: now.addingTimeInterval(-9000), completed: true),
             .init(intention: "Refactor auth middleware", seconds: 3000, endedAt: now.addingTimeInterval(-1800), completed: true),
         ])
+        func model(_ state: TimerState, _ intention: String = "") -> TimerModel {
+            let model = TimerModel(state: state, stats: StatsStore(days: [today.day: today]), live: false)
+            model.intention = intention
+            return model
+        }
+        let finished = TimerState.Finished(elapsed: 3000, startedAt: nil, cycleBefore: 2, recorded: false, completed: true, day: today.day)
         return [
-            ("idle", .preview(phase: .idle, cycle: 2, today: today, week: [today])),
-            ("work", .preview(phase: .work, remaining: 1884, total: 3000, cycle: 2,
-                              intention: "Write the Q4 planning doc", today: today, week: [today])),
-            ("break-ready", .preview(phase: .idle, cycle: 2, intention: "Write the Q4 planning doc",
-                                     pendingBreak: .shortBreak, today: today, week: [today])),
+            ("idle", model(TimerState(phaseDuration: 3000, cycleCount: 2))),
+            ("work", model(TimerState(phase: .work, endDate: now.addingTimeInterval(1884), phaseDuration: 3000, cycleCount: 2), "Write the Q4 planning doc")),
+            ("break-ready", model(TimerState(phaseDuration: 3000, cycleCount: 2, pendingBreak: .shortBreak, pendingBreakSince: now, lastFinished: finished),
+                                  "Write the Q4 planning doc")),
         ]
+    }
+
+    /// Plausible fake focus history.
+    private static func sampleHistory() -> [String: DailyStats] {
+        var generator = SystemRandomNumberGenerator()
+        let topics = ["Phys HW", "Q4 planning doc", "Thesis chapter 3", "Refactor auth", "Reading", ""]
+        let cal = Calendar.current
+        var out: [String: DailyStats] = [:]
+        for offset in 0..<(HistoryView.weeks * 7) {
+            let date = cal.date(byAdding: .day, value: -offset, to: Date())!
+            guard offset < 5 || Int.random(in: 0..<10, using: &generator) < (cal.isDateInWeekend(date) ? 4 : 8) else { continue }
+            var stats = DailyStats(day: DailyStats.key(for: date))
+            var clock = cal.date(bySettingHour: 9, minute: Int.random(in: 0..<40, using: &generator), second: 0, of: date)!
+            for _ in 0..<Int.random(in: 1...4, using: &generator) {
+                let seconds = TimeInterval([25, 45, 50, 50, 90].randomElement(using: &generator)! * 60)
+                clock = clock.addingTimeInterval(seconds)
+                let completed = Int.random(in: 0..<10, using: &generator) < 8
+                let topic = offset < 7 ? topics[min(Int.random(in: 0..<9, using: &generator) / 2, topics.count - 1)] : topics.randomElement(using: &generator)!
+                stats.entries.append(.init(intention: topic, seconds: seconds, endedAt: clock, completed: completed))
+                stats.focusSeconds += seconds
+                if completed { stats.sessions += 1 }
+                clock = clock.addingTimeInterval(TimeInterval(Int.random(in: 10...90, using: &generator) * 60))
+            }
+            out[stats.day] = stats
+        }
+        return out
     }
 
     private static var sampleTrack: MusicController.Track {
