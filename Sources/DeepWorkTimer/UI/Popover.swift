@@ -88,9 +88,14 @@ struct MenuContentView: View {
             HStack(spacing: 18) {
                 DialView(p: p).frame(width: DialView.size, height: DialView.size)
                 VStack(alignment: .leading, spacing: p.phase == .work ? 16 : 12) {
-                    TitleView(p: p).zIndex(1)
+                    TitleView(p: p)
                     if p.phase.isBreak { BreakTip(accent: p.accent) }
-                    ActionsView(p: p)
+                    // While a name is typed, matching recent names take the buttons' place: nothing floats over the dial.
+                    if ui.editingTitle && !ui.suggestions.isEmpty {
+                        SuggestionList(items: ui.suggestions).transition(.opacity)
+                    } else {
+                        ActionsView(p: p)
+                    }
                     if p.breakReady { BreakChoices() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,11 +319,6 @@ private struct TitleView: View {
                 ui.titleDraft = pick.title
                 return .handled
             }
-            .overlay(alignment: .topLeading) {
-                if !suggestions.isEmpty {
-                    SuggestionsMenu(items: suggestions).offset(x: -6, y: 32).transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }
     }
 
     private func move(_ step: Int, count: Int) {
@@ -327,17 +327,14 @@ private struct TitleView: View {
     }
 }
 
-/// Recent names under the field, like a search field's completions.
-private struct SuggestionsMenu: View {
+/// Recent names in place of the buttons, the typed letters in bold and a red mark on the chosen one.
+private struct SuggestionList: View {
     let items: [RecentTitle]
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Recent")
-                .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
-                .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 2)
+        VStack(alignment: .leading, spacing: 1) {
             ForEach(Array(items.enumerated()), id: \.element.title) { index, item in
                 Hoverable { hovered in
                     let selected = ui.selected == index || (ui.selected == nil && hovered)
@@ -345,25 +342,31 @@ private struct SuggestionsMenu: View {
                         ui.titleDraft = item.title
                         ui.commitTitle(timer)
                     } label: {
-                        HStack(spacing: 8) {
-                            Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.tail)
+                        HStack(spacing: 6) {
+                            Capsule().fill(selected ? Theme.red : .clear).frame(width: 3, height: 14)
+                            Text(highlighted(item.title)).font(.system(size: 13.5)).lineLimit(1).truncationMode(.tail)
                             Spacer(minLength: 8)
-                            Text(DailyStats.durationText(item.seconds))
-                                .font(.system(size: 11)).monospacedDigit().foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+                            Text(DailyStats.durationText(item.seconds)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.tertiary)
                         }
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .padding(.horizontal, 8).frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(selected ? Color.accentColor : .clear))
-                        .contentShape(Rectangle())
+                        .padding(.leading, -9).frame(height: 24).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).pointerStyle(.link)
                 }
             }
         }
-        .padding(4).frame(width: 222, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 4).tint(.blue)
+    }
+
+    /// The letters typed so far stand out; the rest of the name is quieter.
+    private func highlighted(_ title: String) -> AttributedString {
+        var text = AttributedString(title)
+        text.foregroundColor = .secondary
+        text.font = .system(size: 13.5, weight: .medium)
+        let typed = ui.titleDraft.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty, let range = text.range(of: typed, options: [.caseInsensitive, .diacriticInsensitive]) {
+            text[range].foregroundColor = .primary
+            text[range].font = .system(size: 13.5, weight: .bold)
+        }
+        return text
     }
 }
 
