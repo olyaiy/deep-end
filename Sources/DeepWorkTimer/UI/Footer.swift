@@ -33,7 +33,8 @@ struct FooterView: View {
                 todayTime(focus: focus, goal: goal, goalMet: goalMet).transition(.opacity)
             }
             Spacer(minLength: 8)
-            if musicEnabled { MusicStrip(compact: ui.hoveredDot != nil || ui.dotsHovered) }
+            // A hovered session's name gets the music's room; the goal only needs the compact strip.
+            if musicEnabled && ui.hoveredDot == nil { MusicStrip(compact: ui.dotsHovered).transition(.opacity) }
         }
         .padding(.leading, 20).padding(.trailing, 16).frame(height: 44).contentShape(Rectangle())
         .onHover { inside in withAnimation(Theme.spring) { ui.footerHovered = inside } }
@@ -80,7 +81,7 @@ struct FooterView: View {
             // The length always shows; a long name gives way first.
             Text(info.detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
         }
-        .monospacedDigit().lineLimit(1).truncationMode(.tail).frame(maxWidth: 200, alignment: .leading)
+        .monospacedDigit().lineLimit(1).truncationMode(.tail).layoutPriority(1)
     }
 
     /// Time so far. Hovering adds "of 4h"; clicking sets the daily goal.

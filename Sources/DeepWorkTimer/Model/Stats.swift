@@ -120,7 +120,7 @@ struct SessionPlan: Equatable {
         func describe(index: Int) -> (name: String, detail: String) {
             let name = title.trimmingCharacters(in: .whitespaces), length = DailyStats.durationText(seconds)
             switch kind {
-            case .done(let completed): return (name.isEmpty ? "Session \(index + 1)" : name, length + (completed ? "" : " · ended early"))
+            case .done: return (name.isEmpty ? "Session \(index + 1)" : name, length)
             case .current(let progress): return (name.isEmpty ? "Now" : name, "\(DailyStats.durationText(seconds * progress)) of \(length)")
             case .next: return ("Up next", length)
             case .planned: return ("Later", length)
