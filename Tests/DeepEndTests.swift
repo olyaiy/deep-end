@@ -105,6 +105,21 @@ struct TimerTests {
         #expect(unplanned.intention == "Reading")  // nothing planned: the name carries on as before
     }
 
+    @Test func addingAndRemovingSessionsMovesTheGoalAndTheNotes() {
+        Pref.workMinutes.set(50); Pref.dailyGoalMinutes.set(150)
+        let timer = TimerModel(stats: StatsStore(days: [:]), live: false)
+        timer.intention = "Inbox"
+        timer.stats.setNote(SessionNote(title: "Essay"), at: 1)
+        #expect(timer.addSession(after: -1) == 1)  // never ahead of the next session
+        #expect(Pref.dailyGoalMinutes.int == 200 && timer.sessionName(at: 1) == "" && timer.sessionName(at: 2) == "Essay")
+        timer.removeSession(at: 1)
+        #expect(Pref.dailyGoalMinutes.int == 150 && timer.sessionName(at: 1) == "Essay")
+        timer.removeSession(at: 0)  // the next one: the one after it moves up and takes the title
+        #expect(timer.intention == "Essay" && Pref.dailyGoalMinutes.int == 100)
+        let busy = running()
+        #expect(!busy.canRemoveSession(at: 0) && busy.canRemoveSession(at: 1))
+    }
+
     @Test func readsDaysSavedBeforeSessionNotes() throws {
         let json = #"{"day":"2026-12-01","sessions":1,"focusSeconds":3000,"entries":[{"intention":"Inbox","seconds":3000,"endedAt":786543210,"completed":true}]}"#
         let day = try JSONDecoder().decode(DailyStats.self, from: Data(json.utf8))
@@ -164,7 +179,7 @@ struct PlanTests {
         let done = [DailyStats.Entry(intention: "A", seconds: 3000, endedAt: Date(), completed: true)]
         let plan = SessionPlan(done: done, current: (length: 3000, elapsed: 1500, title: "B"), sessionLength: 3000, goal: 4 * 3000)
         #expect(plan.segments.map(\.kind) == [.done(completed: true), .current(progress: 0.5), .planned, .planned])
-        #expect(plan.segments[1].describe(index: 1) == ("B", "25m of 50m"))
+        #expect(plan.segments[1].progressText == "25m of 50m" && plan.segments[2].progressText.isEmpty)
     }
 
     @Test func capsPlannedSegments() {

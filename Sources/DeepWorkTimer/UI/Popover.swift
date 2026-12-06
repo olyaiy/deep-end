@@ -25,6 +25,8 @@ final class PopoverState {
     var tourStep: Int?
     /// Today's sessions, opened from the footer's dots.
     var planOpen = false
+    /// The row ↑ and ↓ have moved to; while there is one, ↩ edits it instead of starting.
+    var selectedSession: Int?
     /// The session whose name and points are being written, and the draft.
     var editingSession: Int?
     var noteDraft = SessionNote()
@@ -37,13 +39,19 @@ final class PopoverState {
 
     func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) }; commitNote(timer) }
 
-    func beginNote(_ index: Int, name: String, source: NameSource, timer: TimerModel) {
+    func beginNote(_ index: Int, kind: SessionPlan.Kind, timer: TimerModel) {
         commitNote(timer)
+        let source: NameSource = switch kind {
+        case .done: .fixed
+        case .current, .next: .title
+        case .planned: .note
+        }
         noteDraft = timer.stats.note(at: index)
-        if source == .title { noteDraft.title = name }
+        if source == .title { noteDraft.title = timer.intention }
         if noteDraft.points.isEmpty { noteDraft.points = [.init(text: "")] }  // ready for the first point
         noteNameSource = source
         editingSession = index
+        selectedSession = index
     }
 
     /// Saves the draft, dropping empty points; a title-named session's name goes to the timer.
@@ -457,7 +465,7 @@ private struct ActionsView: View {
                         Label(p.primaryTitle, systemImage: p.primarySymbol)
                             .font(.system(size: 12.5, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                     }
-                    .keyboardShortcut(ui.editingText ? nil : p.phase == .idle ? .defaultAction : p.phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
+                    .keyboardShortcut(ui.editingText || ui.selectedSession != nil ? nil : p.phase == .idle ? .defaultAction : p.phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
                     .help(p.primaryHelp)
                     // Paused, it's just Resume and End: adding time can wait until you're back.
                     if (p.phase == .work && !p.paused) || (timer.canContinueSession && !p.breakReady) {

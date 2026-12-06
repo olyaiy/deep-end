@@ -87,6 +87,14 @@ final class StatsStore {
         guard index >= 0, note != self.note(at: index) else { return }
         update { while $0.notes.count <= index { $0.notes.append(SessionNote()) }; $0.notes[index] = note }
     }
+    /// Makes room for a new session's note; the ones after it move down a place.
+    func insertNote(at index: Int) {
+        update { while $0.notes.count < index { $0.notes.append(SessionNote()) }; $0.notes.insert(SessionNote(), at: index) }
+    }
+    func removeNote(at index: Int) {
+        guard today.notes.indices.contains(index) else { return }
+        update { $0.notes.remove(at: index) }
+    }
     /// Takes back today's last entry (a finished session that's being carried on).
     func removeLast(seconds: TimeInterval, completed: Bool) {
         guard !today.entries.isEmpty else { return }
@@ -132,15 +140,10 @@ struct SessionPlan: Equatable {
         var seconds: TimeInterval
         var kind: Kind
         var title = ""  // for done and running segments
-        /// What a dot stands for, as (name, detail): "Reading", "50m".
-        func describe(index: Int) -> (name: String, detail: String) {
-            let name = title.trimmingCharacters(in: .whitespaces), length = DailyStats.durationText(seconds)
-            switch kind {
-            case .done: return (name.isEmpty ? "Session \(index + 1)" : name, length)
-            case .current(let progress): return (name.isEmpty ? "Now" : name, "\(DailyStats.durationText(seconds * progress)) of \(length)")
-            case .next: return ("Up next", length)
-            case .planned: return ("Later", length)
-            }
+        /// How far the running session is, "25m of 50m"; nothing for the others.
+        var progressText: String {
+            guard case .current(let progress) = kind else { return "" }
+            return "\(DailyStats.durationText(seconds * progress)) of \(DailyStats.durationText(seconds))"
         }
     }
     var segments: [Segment]

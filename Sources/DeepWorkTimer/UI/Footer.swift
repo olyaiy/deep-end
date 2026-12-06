@@ -77,7 +77,8 @@ struct FooterView: View {
             dots(plan, goalMet: goalMet)
             // A hovered dot shows its session; the hovered row shows the goal. "0m" stays hidden until the footer is hovered.
             if let i = ui.hoveredDot, let segment = plan.segments[safe: i] {
-                detail(segment.describe(index: i))
+                let name = timer.sessionName(at: i)
+                detail((name.isEmpty ? "Session \(i + 1)" : name, segment.progressText))
                     // Clear of the + that shows beside the last dot while the row is hovered.
                     .padding(.leading, ui.dotsHovered ? 8 : 0)
                     .transition(.opacity)
@@ -113,37 +114,37 @@ struct FooterView: View {
     private func dots(_ plan: SessionPlan, goalMet: Bool) -> some View {
         let open = ui.planOpen, lit = ui.dotsHovered && !open
         return HStack(spacing: 2) {
-            Group {
-                // While open the dots live in the list's rows; their room stays so the footer doesn't shift.
-                if open { Color.clear.frame(width: CGFloat(min(plan.segments.count, SessionDots.maxDots)) * 16 - 6, height: 10) }
-                else { SessionDots(plan: plan, goalMet: goalMet, matched: planDots) }
-            }
-            .animation(Theme.spring, value: plan)
-            // The hover area reaches into the gaps where − and + appear so they don't vanish.
-            .padding(.vertical, 8).padding(.horizontal, 22)
-            .background(Capsule().fill(Theme.fill).opacity(lit ? 1 : 0).scaleEffect(lit ? 1 : 0.94))
-            .overlay(alignment: .leading) {
-                if lit { goalButton("minus", "One session less", enabled: goalSessions > 1, by: -1).offset(x: 2) }
-            }
-            .overlay(alignment: .trailing) {
-                if lit { goalButton("plus", "One session more", enabled: goalSessions < 12, by: 1).offset(x: -2) }
+            // While open the dots live in the list's rows, and the arrow takes their place.
+            if !open {
+                SessionDots(plan: plan, goalMet: goalMet, matched: planDots)
+                    .animation(Theme.spring, value: plan)
+                    // The hover area reaches into the gaps where − and + appear so they don't vanish.
+                    .padding(.vertical, 8).padding(.horizontal, 22)
+                    .background(Capsule().fill(Theme.fill).opacity(lit ? 1 : 0).scaleEffect(lit ? 1 : 0.94))
+                    .overlay(alignment: .leading) {
+                        if lit { goalButton("minus", "One session less", enabled: goalSessions > 1, by: -1).offset(x: 2) }
+                    }
+                    .overlay(alignment: .trailing) {
+                        if lit { goalButton("plus", "One session more", enabled: goalSessions < 12, by: 1).offset(x: -2) }
+                    }
             }
             Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.secondary)
                 .rotationEffect(.degrees(open ? 180 : 0))
                 .opacity(lit || open ? 1 : 0).offset(x: lit || open ? 0 : -4)
                 .frame(width: 14, height: 26)
+                .padding(.leading, open ? 22 : 0)
         }
         .padding(.trailing, 4).contentShape(Rectangle())
         .onTapGesture { togglePlan() }
         .onHover { inside in withAnimation(Theme.spring) { ui.dotsHovered = inside } }
         .help(open ? "Hide today's sessions" : "Plan today's sessions")
         .padding(.leading, -22).padding(.trailing, -4)
-        // Room for − between the date and the first dot.
-        .padding(.leading, 8)
+        // Room for − between the date and the first dot, with the hover pill clear of the date.
+        .padding(.leading, 14)
     }
 
     private func togglePlan() {
-        if ui.planOpen { ui.commitNote(timer) }
+        if ui.planOpen { ui.commitNote(timer); ui.selectedSession = nil }
         ui.hoveredDot = nil
         withAnimation(Theme.morph) { ui.planOpen.toggle() }
     }

@@ -116,6 +116,34 @@ final class TimerModel {
         startWork(minutes: minutes.map { min(Pref.maxWorkMinutes, max(1, $0)) })
     }
 
+    // MARK: Today's plan (the popover's list; the next session's name is the title)
+    /// The running session, or the next one if none is running: the first not yet done.
+    var nextSessionIndex: Int { stats.today.entries.count }
+    func sessionName(at index: Int) -> String {
+        if index < nextSessionIndex { return stats.today.entries[index].intention }
+        return index == nextSessionIndex ? intention : stats.note(at: index).title
+    }
+    /// Can be taken out of the plan: a session still to come, not one that's done or running.
+    func canRemoveSession(at index: Int) -> Bool { index > nextSessionIndex || (index == nextSessionIndex && phase != .work) }
+
+    /// Adds an empty session after `index` (never ahead of the running or next one), one session onto today's goal.
+    @discardableResult
+    func addSession(after index: Int) -> Int {
+        let at = max(index + 1, nextSessionIndex + 1), work = Pref.workMinutes.int
+        stats.insertNote(at: at)
+        Pref.dailyGoalMinutes.set(min(720, Pref.dailyGoalMinutes.int + work))
+        return at
+    }
+
+    /// Takes a session out of today's plan and one session off the goal; the one after it moves up.
+    func removeSession(at index: Int) {
+        guard canRemoveSession(at: index) else { return }
+        if index == nextSessionIndex { intention = stats.note(at: index + 1).title }
+        stats.removeNote(at: index)
+        let work = Pref.workMinutes.int
+        Pref.dailyGoalMinutes.set(max(work, Pref.dailyGoalMinutes.int - work))
+    }
+
     /// Negative takes time off. Right after a session ends, adding carries it on.
     func addTime(_ minutes: Int) throws {
         if canContinueSession && minutes > 0 { return continueSession(minutes: minutes) }
