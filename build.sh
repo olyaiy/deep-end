@@ -22,6 +22,8 @@ cp Resources/Info.plist "$OUT/Contents/Info.plist"
 cp -R Resources/SiteIcons "$OUT/Contents/Resources/SiteIcons"
 # Icons for the agents in Settings › AI agents.
 cp -R Resources/AgentIcons "$OUT/Contents/Resources/AgentIcons"
+# Screenshots for the how-it-works tour.
+cp -R Resources/Tour "$OUT/Contents/Resources/Tour"
 codesign --force --sign - "$OUT" >/dev/null
 
 echo "Built $OUT"

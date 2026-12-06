@@ -174,7 +174,7 @@ enum AgentClient: String, CaseIterable, Identifiable {
 }
 
 /// Each agent's icon: the installed app's (the Claude app), otherwise the one in Resources/AgentIcons.
-struct AgentIcon: View {
+private struct AgentIcon: View {
     let client: AgentClient
     private static var cache: [AgentClient: NSImage] = [:]
     var body: some View {
@@ -202,7 +202,7 @@ struct AgentIcon: View {
         }
         if image == nil {
             let name = client == .claudeCode ? "claude-code" : client == .claudeApp ? "claude-app" : "codex"
-            let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             for folder in [Bundle.main.resourceURL?.appendingPathComponent("AgentIcons"), repo.appendingPathComponent("Resources/AgentIcons")] {
                 if let folder, let found = NSImage(contentsOf: folder.appendingPathComponent(name + ".png")) { image = found; break }
             }
