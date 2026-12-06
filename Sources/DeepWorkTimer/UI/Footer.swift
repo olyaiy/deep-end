@@ -10,7 +10,6 @@ struct FooterView: View {
     @AppStorage(.askedOpenAtLogin) private var askedOpenAtLogin: Bool
     @AppStorage(.offeredTour) private var offeredTour: Bool
     @Namespace private var planDots
-    private static let goalOptions = [60, 120, 180, 240, 300, 360, 480]
 
     var body: some View {
         // Asked once, in the footer rather than a dialog; the answer can be changed in settings.
@@ -71,14 +70,15 @@ struct FooterView: View {
     }
 
     private func row(_ plan: SessionPlan) -> some View {
-        let goal = TimeInterval(goalMinutes * 60), focus = timer.stats.today.focusSeconds, goalMet = focus >= goal
+        let goalMet = timer.stats.today.focusSeconds >= TimeInterval(goalMinutes * 60)
         return HStack(spacing: 12) {
             DateButton()
             dots(plan, goalMet: goalMet)
-            // A hovered dot shows its session; the hovered row shows the goal. "0m" stays hidden until the footer is hovered.
-            if let i = ui.hoveredDot, let segment = plan.segments[safe: i] {
+            // A hovered dot shows its session's name; hovering the dots shows the goal.
+            if let i = ui.hoveredDot, plan.segments.indices.contains(i) {
                 let name = timer.sessionName(at: i)
-                detail((name.isEmpty ? "Session \(i + 1)" : name, segment.progressText))
+                Text(name.isEmpty ? "Session \(i + 1)" : name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    .layoutPriority(1).contentTransition(.identity)
                     // Clear of the + that shows beside the last dot while the row is hovered.
                     .padding(.leading, ui.dotsHovered ? 8 : 0)
                     .transition(.opacity)
@@ -86,15 +86,12 @@ struct FooterView: View {
                 Text(goalSessions == 1 ? "Goal 1 session" : "Goal \(goalSessions) sessions")
                     .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
                     .padding(.leading, 8).transition(.opacity)
-            } else if focus >= 60 || goalMet || ui.footerHovered {
-                todayTime(focus: focus, goal: goal, goalMet: goalMet).transition(.opacity)
             }
             Spacer(minLength: 8)
             // A hovered session's name gets the music's room; the goal only needs the compact strip.
             if musicEnabled && ui.hoveredDot == nil { MusicStrip(compact: ui.dotsHovered).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
         }
         .padding(.leading, 20).padding(.trailing, 16).frame(height: 44).contentShape(Rectangle())
-        .onHover { inside in withAnimation(Theme.spring) { ui.footerHovered = inside } }
         .animation(Theme.spring, value: ui.hoveredDot)
     }
 
@@ -154,43 +151,6 @@ struct FooterView: View {
             .transition(.opacity)
     }
 
-    private func detail(_ info: (name: String, detail: String)) -> some View {
-        HStack(spacing: 5) {
-            Text(info.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.primary).truncationMode(.tail)
-            // The length always shows; a long name gives way first.
-            Text(info.detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
-        }
-        // Moving between dots swaps the words at once; a crossfade overprints them.
-        .monospacedDigit().lineLimit(1).truncationMode(.tail).layoutPriority(1).contentTransition(.identity)
-    }
-
-    /// Time so far. Hovering adds "of 4h"; clicking sets the daily goal.
-    private func todayTime(focus: TimeInterval, goal: TimeInterval, goalMet: Bool) -> some View {
-        Hoverable { hovered in
-            Menu {
-                Section("Daily goal") {
-                    ForEach(Self.goalOptions, id: \.self) { minutes in
-                        Toggle(DailyStats.durationText(TimeInterval(minutes * 60)),
-                               isOn: Binding(get: { goalMinutes == minutes }, set: { if $0 { goalMinutes = minutes } }))
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(DailyStats.durationText(focus))
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(goalMet ? AnyShapeStyle(Theme.green) : AnyShapeStyle(.primary))
-                    if goalMet {
-                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.green)
-                            .symbolEffect(.bounce, value: goalMet)
-                    }
-                    if hovered {
-                        Text("of \(DailyStats.durationText(goal))").font(.system(size: 12)).foregroundStyle(.tertiary).transition(.opacity)
-                    }
-                }
-                .monospacedDigit().fixedSize()
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).pointerStyle(.link).fixedSize().help("Set your daily goal")
-        }
-    }
 }
 
 /// The date like a tear-off calendar page; hovering turns the month into "History ›", which a click opens.

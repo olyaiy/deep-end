@@ -179,7 +179,7 @@ struct PlanTests {
         let done = [DailyStats.Entry(intention: "A", seconds: 3000, endedAt: Date(), completed: true)]
         let plan = SessionPlan(done: done, current: (length: 3000, elapsed: 1500, title: "B"), sessionLength: 3000, goal: 4 * 3000)
         #expect(plan.segments.map(\.kind) == [.done(completed: true), .current(progress: 0.5), .planned, .planned])
-        #expect(plan.segments[1].progressText == "25m of 50m" && plan.segments[2].progressText.isEmpty)
+        #expect(plan.segments[1].title == "B")
     }
 
     @Test func capsPlannedSegments() {

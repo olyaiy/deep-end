@@ -96,7 +96,6 @@ private struct PlanRow: View {
                     }
                 Spacer(minLength: 8)
                 if hovered && !done {
-                    Text(note.points.isEmpty ? "Add points" : "Edit").font(.system(size: 12)).foregroundStyle(.secondary).transition(.opacity)
                     if timer.canRemoveSession(at: index) {
                         CircleButton(symbol: "xmark", label: "Remove this session", iconSize: 8.5, size: 20, weight: .bold, quiet: true) {
                             Self.remove(index, timer: timer, ui: ui)
@@ -124,38 +123,39 @@ private struct PlanRow: View {
         Circle().fill(done ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary)).frame(width: 5, height: 5).frame(width: 10, height: 20)
     }
 
-    @ViewBuilder private var editor: some View {
+    private var editor: some View {
         @Bindable var ui = ui
-        if ui.noteNameSource == .fixed {
-            Text(name.isEmpty ? placeholder : name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary).frame(height: 20)
-        } else {
-            TextField(placeholder, text: $ui.noteDraft.title).textFieldStyle(.plain)
-                .font(.system(size: 13.5, weight: .semibold)).frame(height: 20)
-                .focused($focus, equals: .name)
-                .onSubmit { goToPoint(0) }
-                .onKeyPress(.return, phases: .down) { $0.modifiers.contains(.command) ? newSession() : .ignored }
-                .onKeyPress(.downArrow) { goToPoint(0); return .handled }
-                .onKeyPress(.delete) { removeIfBlank() }
-        }
-        ForEach(ui.noteDraft.points.indices, id: \.self) { k in
-            HStack(spacing: 8) {
-                bullet()
-                TextField(k == 0 ? "What will you get done?" : "", text: pointText(k)).textFieldStyle(.plain).font(.system(size: 12.5))
-                    .focused($focus, equals: .point(k))
-                    .onSubmit { insertPoint(at: k + 1) }
+        return VStack(alignment: .leading, spacing: 0) {
+            if ui.noteNameSource == .fixed {
+                Text(name.isEmpty ? placeholder : name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary).frame(height: 20)
+            } else {
+                TextField(placeholder, text: $ui.noteDraft.title).textFieldStyle(.plain)
+                    .font(.system(size: 13.5, weight: .semibold)).frame(height: 20)
+                    .focused($focus, equals: .name)
+                    .onSubmit { goToPoint(0) }
                     .onKeyPress(.return, phases: .down) { $0.modifiers.contains(.command) ? newSession() : .ignored }
-                    .onKeyPress(.upArrow) { focus = k > 0 ? .point(k - 1) : (ui.noteNameSource == .fixed ? focus : .name); return .handled }
-                    .onKeyPress(.downArrow) { if k + 1 < ui.noteDraft.points.count { focus = .point(k + 1) }; return .handled }
-                    .onKeyPress(.delete) { removeIfEmpty(k) ? .handled : .ignored }
+                    .onKeyPress(.downArrow) { goToPoint(0); return .handled }
+                    .onKeyPress(.delete) { removeIfBlank() }
+            }
+            ForEach(ui.noteDraft.points.indices, id: \.self) { k in
+                HStack(spacing: 8) {
+                    bullet()
+                    TextField(k == 0 ? "What will you get done?" : "", text: pointText(k)).textFieldStyle(.plain).font(.system(size: 12.5))
+                        .focused($focus, equals: .point(k))
+                        .onSubmit { insertPoint(at: k + 1) }
+                        .onKeyPress(.return, phases: .down) { $0.modifiers.contains(.command) ? newSession() : .ignored }
+                        .onKeyPress(.upArrow) { focus = k > 0 ? .point(k - 1) : (ui.noteNameSource == .fixed ? focus : .name); return .handled }
+                        .onKeyPress(.downArrow) { if k + 1 < ui.noteDraft.points.count { focus = .point(k + 1) }; return .handled }
+                        .onKeyPress(.delete) { removeIfEmpty(k) ? .handled : .ignored }
+                }
             }
         }
-        Text("↩ new point   ⌘↩ new session   esc done").font(.system(size: 10.5)).foregroundStyle(.tertiary).padding(.top, 4)
-            .onAppear {
-                let target: Field = if let k = ui.noteCaret { .point(k) } else if ui.noteNameSource == .fixed { .point(0) } else { .name }
-                // The fields exist only after this pass, so the caret is placed on the next one.
-                DispatchQueue.main.async { focus = target }
-            }
-            .onExitCommand { ui.commitNote(timer) }
+        .onAppear {
+            let target: Field = if let k = ui.noteCaret { .point(k) } else if ui.noteNameSource == .fixed { .point(0) } else { .name }
+            // The fields exist only after this pass, so the caret is placed on the next one.
+            DispatchQueue.main.async { focus = target }
+        }
+        .onExitCommand { ui.commitNote(timer) }
     }
 
     // MARK: Actions

@@ -18,7 +18,6 @@ final class PopoverState {
     var historyShown = false
     var hoveredDot: Int?
     var dotsHovered = false
-    var footerHovered = false
     /// What the hovered "10 more minutes" / "Skip break" link does.
     var choiceHint: String?
     /// The slide the tour is on, while it shows in place of the timer.

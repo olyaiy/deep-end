@@ -140,11 +140,6 @@ struct SessionPlan: Equatable {
         var seconds: TimeInterval
         var kind: Kind
         var title = ""  // for done and running segments
-        /// How far the running session is, "25m of 50m"; nothing for the others.
-        var progressText: String {
-            guard case .current(let progress) = kind else { return "" }
-            return "\(DailyStats.durationText(seconds * progress)) of \(DailyStats.durationText(seconds))"
-        }
     }
     var segments: [Segment]
     static let maxPlanned = 12  // keeps a long goal with short sessions readable
