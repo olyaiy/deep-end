@@ -143,6 +143,29 @@ private final class MenuPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
     }
     override var canBecomeKey: Bool { true }
+
+    /// The content grows and shrinks (today's sessions opening); the top stays under the menu bar. AppKit would grow a
+    /// window from its bottom edge, moving everything up a frame before it's put back, so the top is held here instead.
+    /// Growing happens at once and the content animates into the room; shrinking waits until the content has animated away.
+    private var settle: DispatchWorkItem?
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        guard isVisible, frameRect.size != frame.size else { return super.setFrame(frameRect, display: flag) }
+        let target = NSRect(x: frame.minX, y: frame.maxY - frameRect.height, width: frameRect.width, height: frameRect.height)
+        settle?.cancel()
+        let shrinking = target.height < frame.height
+        if !shrinking { super.setFrame(target, display: flag) }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if shrinking { self.place(target) }
+                self.invalidateShadow()  // the shadow follows the content's new outline
+            }
+        }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+    }
+    private func place(_ rect: NSRect) { super.setFrame(rect, display: true) }
+
     /// Escape closes it, like a menu.
     override func cancelOperation(_ sender: Any?) { MainActor.assumeIsolated { MenuBarController.shared?.close() } }
 }
@@ -156,6 +179,8 @@ private struct PopoverHost: View {
                 .environment(state)
                 .background(VisualEffectBackground())
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                // Pinned to the top, so while the window is taller than the content (it shrinks last) nothing moves.
+                .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 }

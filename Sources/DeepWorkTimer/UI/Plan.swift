@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Today's sessions, opened from the footer: each dot drops to its own row, under it the session's name and points.
+/// Today's sessions, opened from the footer: a row each, its name and under it its points.
 /// ↑ ↓ pick a row, ↩ writes in it, ⌫ takes a planned one out, ⌘↩ adds one after it.
 struct DayPlanView: View {
     let plan: SessionPlan
-    let dots: Namespace.ID
     var goalMet = false
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
@@ -12,7 +11,7 @@ struct DayPlanView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(plan.segments.indices, id: \.self) { i in
-                PlanRow(index: i, segment: plan.segments[i], goalMet: goalMet, dots: dots)
+                PlanRow(index: i, segment: plan.segments[i], goalMet: goalMet)
             }
             addRow
         }
@@ -62,7 +61,6 @@ private struct PlanRow: View {
     let index: Int
     let segment: SessionPlan.Segment
     let goalMet: Bool
-    let dots: Namespace.ID
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
     @Local private var appeared = false
@@ -81,14 +79,13 @@ private struct PlanRow: View {
         Hoverable { hovered in
             HStack(alignment: .top, spacing: 12) {
                 SessionDot(kind: segment.kind, goalMet: goalMet).frame(width: 10, height: 10)
-                    .matchedGeometryEffect(id: index, in: dots)
                     .scaleEffect((hovered || selected) && !editing ? 1.3 : 1).padding(.top, 5)
                 VStack(alignment: .leading, spacing: 0) {
                     if editing { editor } else { summary(hovered: hovered) }
                 }
-                // The words follow the dot down rather than arriving with it.
-                .opacity(appeared ? 1 : 0).offset(y: appeared ? 0 : -6)
             }
+            // Rows arrive one after another from just above, dot and words together.
+            .opacity(appeared ? 1 : 0).offset(y: appeared ? 0 : -8)
             .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())

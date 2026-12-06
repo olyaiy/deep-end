@@ -9,7 +9,6 @@ struct FooterView: View {
     @AppStorage(.musicEnabled) private var musicEnabled: Bool
     @AppStorage(.askedOpenAtLogin) private var askedOpenAtLogin: Bool
     @AppStorage(.offeredTour) private var offeredTour: Bool
-    @Namespace private var planDots
 
     var body: some View {
         // Asked once, in the footer rather than a dialog; the answer can be changed in settings.
@@ -64,7 +63,7 @@ struct FooterView: View {
             let plan = plan(at: context.date)
             VStack(spacing: 0) {
                 row(plan)
-                if ui.planOpen { DayPlanView(plan: plan, dots: planDots, goalMet: timer.stats.today.focusSeconds >= TimeInterval(goalMinutes * 60)) }
+                if ui.planOpen { DayPlanView(plan: plan, goalMet: timer.stats.today.focusSeconds >= TimeInterval(goalMinutes * 60)) }
             }
         }
     }
@@ -87,14 +86,14 @@ struct FooterView: View {
     }
 
     /// The dots open today's sessions. Hovering says so: they spread a little in a soft pill and the arrow slides in.
+    /// Opening moves nothing here: the dots stay, the pill stays lit and the arrow turns over.
     private func dots(_ plan: SessionPlan, goalMet: Bool) -> some View {
-        let open = ui.planOpen, lit = ui.dotsHovered && !open
+        let open = ui.planOpen, lit = ui.dotsHovered || open
         return HStack(spacing: 4) {
-            // While open the dots live in the list's rows, and the arrow takes their place.
-            if !open { SessionDots(plan: plan, goalMet: goalMet, matched: planDots, spread: lit).animation(Theme.spring, value: plan) }
-            Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .bold)).foregroundStyle(lit ? .primary : .secondary)
+            SessionDots(plan: plan, goalMet: goalMet, spread: ui.dotsHovered && !open).animation(Theme.spring, value: plan)
+            Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .bold)).foregroundStyle(ui.dotsHovered ? .primary : .secondary)
                 .rotationEffect(.degrees(open ? 180 : 0))
-                .opacity(lit || open ? 1 : 0).offset(x: lit || open ? 0 : -6)
+                .opacity(lit ? 1 : 0).offset(x: lit ? 0 : -6)
                 .frame(width: 12, height: 26)
         }
         .padding(.leading, 10).padding(.trailing, 6)
@@ -153,8 +152,6 @@ private struct DateButton: View {
 struct SessionDots: View {
     let plan: SessionPlan
     var goalMet = false
-    /// Each dot travels to its row when today's sessions open.
-    let matched: Namespace.ID
     /// A little more room between them while hovered: a hint that they open up.
     var spread = false
     /// More than this and the rest collapse into "+N".
@@ -166,7 +163,6 @@ struct SessionDots: View {
             ForEach(segments.indices, id: \.self) { i in
                 SessionDot(kind: segments[i].kind, goalMet: goalMet)
                     .frame(width: 10, height: 10)
-                    .matchedGeometryEffect(id: i, in: matched)
             }
             if hidden > 0 { Text("+\(hidden)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary) }
         }
