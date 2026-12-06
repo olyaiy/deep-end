@@ -90,12 +90,14 @@ struct MenuContentView: View {
                 VStack(alignment: .leading, spacing: p.phase == .work ? 16 : 12) {
                     TitleView(p: p)
                     if p.phase.isBreak { BreakTip(accent: p.accent) }
-                    // While a name is typed, matching recent names take the buttons' place: nothing floats over the dial.
-                    if ui.editingTitle && !ui.suggestions.isEmpty {
-                        SuggestionList(items: ui.suggestions).transition(.opacity)
-                    } else {
-                        ActionsView(p: p)
-                    }
+                    // While a name is typed, recent names take the buttons' place and hang below them. The buttons
+                    // keep their room, so the column stays the same height and the name never moves.
+                    let suggesting = ui.editingTitle && !ui.suggestions.isEmpty
+                    ActionsView(p: p).opacity(suggesting ? 0 : 1).allowsHitTesting(!suggesting).accessibilityHidden(suggesting)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .topLeading) {
+                            if suggesting { SuggestionList(items: ui.suggestions).fixedSize(horizontal: false, vertical: true).transition(.opacity) }
+                        }
                     if p.breakReady { BreakChoices() }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -346,7 +348,7 @@ private struct SuggestionList: View {
                             Text(highlighted(item.title)).font(.system(size: 13.5)).lineLimit(1).truncationMode(.tail)
                             Spacer(minLength: 0)
                         }
-                        .padding(.leading, -9).frame(height: 23).contentShape(Rectangle())
+                        .padding(.leading, -9).frame(height: 21).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).pointerStyle(.link)
                 }
@@ -356,7 +358,7 @@ private struct SuggestionList: View {
                 key("tab").padding(.leading, 6); Text("fill in")
                 key("↩").padding(.leading, 6); Text("use")
             }
-            .font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 4)
+            .font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 3)
         }
     }
 
