@@ -74,25 +74,10 @@ struct FooterView: View {
         return HStack(spacing: 12) {
             DateButton()
             dots(plan, goalMet: goalMet)
-            // A hovered dot shows its session's name; hovering the dots shows the goal.
-            if let i = ui.hoveredDot, plan.segments.indices.contains(i) {
-                let name = timer.sessionName(at: i)
-                Text(name.isEmpty ? "Session \(i + 1)" : name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).truncationMode(.tail)
-                    .layoutPriority(1).contentTransition(.identity)
-                    // Clear of the + that shows beside the last dot while the row is hovered.
-                    .padding(.leading, ui.dotsHovered ? 8 : 0)
-                    .transition(.opacity)
-            } else if ui.dotsHovered {
-                Text(goalSessions == 1 ? "Goal 1 session" : "Goal \(goalSessions) sessions")
-                    .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
-                    .padding(.leading, 8).transition(.opacity)
-            }
             Spacer(minLength: 8)
-            // A hovered session's name gets the music's room; the goal only needs the compact strip.
-            if musicEnabled && ui.hoveredDot == nil { MusicStrip(compact: ui.dotsHovered).transition(.asymmetric(insertion: .opacity, removal: .identity)) }
+            if musicEnabled { MusicStrip() }
         }
         .padding(.leading, 20).padding(.trailing, 16).frame(height: 44).contentShape(Rectangle())
-        .animation(Theme.spring, value: ui.hoveredDot)
     }
 
     private func plan(at now: Date) -> SessionPlan {
@@ -101,54 +86,31 @@ struct FooterView: View {
                            sessionLength: TimeInterval(workMinutes * 60), goal: TimeInterval(goalMinutes * 60))
     }
 
-    /// Today's goal as a number of sessions at your focus length.
-    private var goalSessions: Int { max(1, Int((Double(goalMinutes) / Double(max(1, workMinutes))).rounded())) }
-
-    private func setGoal(sessions: Int) { goalMinutes = min(12, max(1, sessions)) * max(1, workMinutes) }
-
-    /// The dots, with − and + in the gaps either side while hovered (so nothing moves) to change today's goal.
-    /// Clicking them opens today's sessions; hovering lights a pill behind them and brings in the arrow that says so.
+    /// The dots open today's sessions. Hovering says so: they spread a little in a soft pill and the arrow slides in.
     private func dots(_ plan: SessionPlan, goalMet: Bool) -> some View {
         let open = ui.planOpen, lit = ui.dotsHovered && !open
-        return HStack(spacing: 2) {
+        return HStack(spacing: 4) {
             // While open the dots live in the list's rows, and the arrow takes their place.
-            if !open {
-                SessionDots(plan: plan, goalMet: goalMet, matched: planDots)
-                    .animation(Theme.spring, value: plan)
-                    // The hover area reaches into the gaps where − and + appear so they don't vanish.
-                    .padding(.vertical, 8).padding(.horizontal, 22)
-                    .background(Capsule().fill(Theme.fill).opacity(lit ? 1 : 0).scaleEffect(lit ? 1 : 0.94))
-                    .overlay(alignment: .leading) {
-                        if lit { goalButton("minus", "One session less", enabled: goalSessions > 1, by: -1).offset(x: 2) }
-                    }
-                    .overlay(alignment: .trailing) {
-                        if lit { goalButton("plus", "One session more", enabled: goalSessions < 12, by: 1).offset(x: -2) }
-                    }
-            }
-            Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.secondary)
+            if !open { SessionDots(plan: plan, goalMet: goalMet, matched: planDots, spread: lit).animation(Theme.spring, value: plan) }
+            Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .bold)).foregroundStyle(lit ? .primary : .secondary)
                 .rotationEffect(.degrees(open ? 180 : 0))
-                .opacity(lit || open ? 1 : 0).offset(x: lit || open ? 0 : -4)
-                .frame(width: 14, height: 26)
-                .padding(.leading, open ? 22 : 0)
+                .opacity(lit || open ? 1 : 0).offset(x: lit || open ? 0 : -6)
+                .frame(width: 12, height: 26)
         }
-        .padding(.trailing, 4).contentShape(Rectangle())
+        .padding(.leading, 10).padding(.trailing, 6)
+        .background(Capsule().fill(Theme.fill).opacity(lit ? 1 : 0).scaleEffect(lit ? 1 : 0.94))
+        .contentShape(Capsule())
         .onTapGesture { togglePlan() }
         .onHover { inside in withAnimation(Theme.spring) { ui.dotsHovered = inside } }
-        .help(open ? "Hide today's sessions" : "Plan today's sessions")
-        .padding(.leading, -22).padding(.trailing, -4)
-        // Room for − between the date and the first dot, with the hover pill clear of the date.
-        .padding(.leading, 14)
+        .pointerStyle(.link)
+        .help(open ? "Hide today's sessions" : "Today's sessions")
+        .accessibilityAddTraits(.isButton)
+        .padding(.leading, -2)
     }
 
     private func togglePlan() {
         if ui.planOpen { ui.commitNote(timer); ui.selectedSession = nil }
-        ui.hoveredDot = nil
         withAnimation(Theme.morph) { ui.planOpen.toggle() }
-    }
-
-    private func goalButton(_ symbol: String, _ label: String, enabled: Bool, by step: Int) -> some View {
-        CircleButton(symbol: symbol, label: label, iconSize: 10, size: 18, weight: .bold, enabled: enabled, quiet: true) { setGoal(sessions: goalSessions + step) }
-            .transition(.opacity)
     }
 
 }
@@ -193,24 +155,18 @@ struct SessionDots: View {
     var goalMet = false
     /// Each dot travels to its row when today's sessions open.
     let matched: Namespace.ID
-    @Environment(PopoverState.self) private var ui
+    /// A little more room between them while hovered: a hint that they open up.
+    var spread = false
     /// More than this and the rest collapse into "+N".
     static let maxDots = 8
 
     var body: some View {
         let segments = Array(plan.segments.prefix(Self.maxDots)), hidden = plan.segments.count - segments.count
-        HStack(spacing: 6) {
+        HStack(spacing: spread ? 9 : 6) {
             ForEach(segments.indices, id: \.self) { i in
                 SessionDot(kind: segments[i].kind, goalMet: goalMet)
                     .frame(width: 10, height: 10)
                     .matchedGeometryEffect(id: i, in: matched)
-                    .scaleEffect(ui.hoveredDot == i ? 1.35 : 1)
-                    .opacity(ui.hoveredDot == nil || ui.hoveredDot == i ? 1 : 0.55)
-                    // A bigger target than the 10pt dot, so it's easy to land on.
-                    .padding(3).contentShape(Rectangle()).padding(-3)
-                    .onHover { inside in
-                        withAnimation(Theme.spring) { if inside { ui.hoveredDot = i } else if ui.hoveredDot == i { ui.hoveredDot = nil } }
-                    }
             }
             if hidden > 0 { Text("+\(hidden)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary) }
         }
@@ -252,8 +208,6 @@ private struct PieSlice: Shape {
 
 /// The track and its art, no card. Hovering swaps the waveform for ⏮ ⏯ ⏭; with nothing to show it offers to play.
 struct MusicStrip: View {
-    /// Just the art and waveform, leaving room for a hovered session's details.
-    var compact = false
     @AppStorage(.focusPlaylist) private var playlist: String
     private var music: MusicController { .shared }
 
@@ -261,17 +215,13 @@ struct MusicStrip: View {
         Hoverable { hovered in
             HStack(spacing: 8) {
                 if let track = music.track {
-                    if !compact {
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text(track.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.primary)
-                            Text(track.artist).font(.system(size: 10.5)).foregroundStyle(hovered ? .secondary : .tertiary)
-                        }
-                        .lineLimit(1).truncationMode(.tail).frame(maxWidth: 110, alignment: .trailing).transition(.opacity)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(track.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.primary)
+                        Text(track.artist).font(.system(size: 10.5)).foregroundStyle(hovered ? .secondary : .tertiary)
                     }
+                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: 110, alignment: .trailing)
                     artwork(track)
                     controls(expanded: hovered)
-                } else if compact {
-                    controls(expanded: false)
                 } else {
                     Button { music.playPause() } label: {
                         HStack(spacing: 6) {
@@ -285,7 +235,7 @@ struct MusicStrip: View {
                     if hovered && music.isPlaying { controls(expanded: true) }
                 }
             }
-            .animation(Theme.spring, value: hovered).animation(Theme.spring, value: compact).animation(Theme.spring, value: music.track)
+            .animation(Theme.spring, value: hovered).animation(Theme.spring, value: music.track)
         }
     }
 

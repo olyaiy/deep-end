@@ -16,7 +16,6 @@ final class PopoverState {
     var blocklistShown = false
     var quickSettingsShown = false
     var historyShown = false
-    var hoveredDot: Int?
     var dotsHovered = false
     /// What the hovered "10 more minutes" / "Skip break" link does.
     var choiceHint: String?

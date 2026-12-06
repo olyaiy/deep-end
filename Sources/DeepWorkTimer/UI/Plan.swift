@@ -14,9 +14,25 @@ struct DayPlanView: View {
             ForEach(plan.segments.indices, id: \.self) { i in
                 PlanRow(index: i, segment: plan.segments[i], goalMet: goalMet, dots: dots)
             }
+            addRow
         }
         .padding(.horizontal, 8).padding(.bottom, 10)
         .background { if !ui.editingText { keys } }
+    }
+
+    /// Another session at the end, one more onto today's goal. Quiet until hovered.
+    private var addRow: some View {
+        Hoverable { hovered in
+            Button { PlanRow.addSession(after: plan.segments.count - 1, timer: timer, ui: ui) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus").font(.system(size: 8, weight: .bold)).frame(width: 10, height: 10)
+                    Text("Add a session").font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(hovered ? .secondary : .quaternary)
+                .padding(.leading, 14).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).pointerStyle(.link)
+        }
     }
 
     private var keys: some View {
