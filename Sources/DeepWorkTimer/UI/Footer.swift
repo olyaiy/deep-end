@@ -12,7 +12,24 @@ struct FooterView: View {
 
     var body: some View {
         // Asked once, in the footer rather than a dialog; the answer can be changed in settings.
-        if !askedOpenAtLogin && !LoginItem.enabled { loginPrompt } else { today }
+        if ui.editingTitle && !ui.suggestions.isEmpty { keyHints } else if !askedOpenAtLogin && !LoginItem.enabled { loginPrompt } else { today }
+    }
+
+    /// While recent names show, the footer says how to pick one, so the list itself stays short.
+    private var keyHints: some View {
+        HStack(spacing: 5) {
+            key("↑↓"); Text("choose")
+            key("tab").padding(.leading, 10); Text("fill in")
+            key("↩").padding(.leading, 10); Text("use")
+            key("esc").padding(.leading, 10); Text("cancel")
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.leading, 20).padding(.trailing, 16).frame(height: 44)
+    }
+
+    private func key(_ label: String) -> some View {
+        Text(label).font(.system(size: 10.5, weight: .semibold)).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 17)
+            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(Theme.fill))
     }
 
     private var loginPrompt: some View {

@@ -300,11 +300,9 @@ private struct TitleView: View {
     private var field: some View {
         @Bindable var ui = ui
         let suggestions = ui.suggestions
-        return TextField("What are you working on?", text: $ui.titleDraft)
-            .textFieldStyle(.plain).font(.system(size: 21, weight: .bold)).lineLimit(1).padding(.horizontal, 6).frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Theme.fill)
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(p.accent.opacity(0.6), lineWidth: 1.5)))
-            .padding(.horizontal, -6).focused($fieldFocused)
+        // No box: the name stays exactly where it was, and the caret says it's being edited.
+        return TextField("What's the focus?", text: $ui.titleDraft)
+            .textFieldStyle(.plain).font(.system(size: 21, weight: .bold)).lineLimit(1).frame(height: 27).focused($fieldFocused)
             .onSubmit {
                 if let pick = suggestions[safe: ui.selected ?? -1] { ui.titleDraft = pick.title }
                 ui.commitTitle(timer)
@@ -328,14 +326,14 @@ private struct TitleView: View {
     }
 }
 
-/// Recent names in place of the buttons, the typed letters in bold and a red mark on the chosen one.
+/// Recent names in place of the buttons. The chosen one grows and brightens; the typed letters are bold.
 private struct SuggestionList: View {
     let items: [RecentTitle]
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.title) { index, item in
                 Hoverable { hovered in
                     let selected = ui.selected == index || (ui.selected == nil && hovered)
@@ -343,39 +341,26 @@ private struct SuggestionList: View {
                         ui.titleDraft = item.title
                         ui.commitTitle(timer)
                     } label: {
-                        HStack(spacing: 6) {
-                            Capsule().fill(selected ? Theme.red : .clear).frame(width: 3, height: 14)
-                            Text(highlighted(item.title)).font(.system(size: 13.5)).lineLimit(1).truncationMode(.tail)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.leading, -9).frame(height: 21).contentShape(Rectangle())
+                        Text(highlighted(item.title, selected: selected)).lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: .infinity, minHeight: selected ? 25 : 21, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).pointerStyle(.link)
                 }
             }
-            HStack(spacing: 5) {
-                key("↑↓"); Text("choose")
-                key("tab").padding(.leading, 6); Text("fill in")
-                key("↩").padding(.leading, 6); Text("use")
-            }
-            .font(.system(size: 11)).foregroundStyle(.tertiary).padding(.top, 3)
         }
-    }
-
-    private func key(_ label: String) -> some View {
-        Text(label).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 4).frame(minWidth: 16, minHeight: 15)
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.tertiary, lineWidth: 1))
+        .animation(Theme.spring, value: ui.selected)
     }
 
     /// The letters typed so far stand out; the rest of the name is quieter.
-    private func highlighted(_ title: String) -> AttributedString {
+    private func highlighted(_ title: String, selected: Bool) -> AttributedString {
+        let size: CGFloat = selected ? 16 : 13.5
         var text = AttributedString(title)
-        text.foregroundColor = .secondary
-        text.font = .system(size: 13.5, weight: .medium)
+        text.foregroundColor = selected ? .primary : .secondary
+        text.font = .system(size: size, weight: selected ? .semibold : .medium)
         let typed = ui.titleDraft.trimmingCharacters(in: .whitespaces)
         if !typed.isEmpty, let range = text.range(of: typed, options: [.caseInsensitive, .diacriticInsensitive]) {
             text[range].foregroundColor = .primary
-            text[range].font = .system(size: 13.5, weight: .bold)
+            text[range].font = .system(size: size, weight: .bold)
         }
         return text
     }
