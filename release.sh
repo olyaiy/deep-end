@@ -3,6 +3,7 @@
 # update themselves (see Sources/DeepWorkTimer/Updater.swift).
 #   ./release.sh 0.2.0     start the Release workflow on GitHub and wait for it
 #   ./release.sh --setup   once: store a signing key as a GitHub secret, its public half in Info.plist
+#   ./release.sh --dmg     build the disk image from build/ to check how it looks
 #
 # The build runs on GitHub (.github/workflows/release.yml), which signs the zip
 # with the DEEPEND_SIGNING_KEY secret. Nothing secret is kept on this Mac.
@@ -23,6 +24,50 @@ need_gh() {
 valid_version() {
   [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Usage: ./release.sh <version>   e.g. ./release.sh 0.2.0" >&2; exit 1; }
 }
+
+# The disk image people download first: Deep End above, Applications below, on the Still water background.
+# Finder lays the window out from a .DS_Store, so it's written by asking Finder while the image is mounted.
+make_dmg() {
+  local out="$1" stage rw mount
+  stage=$(mktemp -d); rw="$stage.rw.dmg"
+  ditto "build/Deep End.app" "$stage/Deep End.app"
+  ln -s /Applications "$stage/Applications"
+  mkdir "$stage/.background"; cp Resources/DMGBackground.tiff "$stage/.background/background.tiff"
+  hdiutil create -quiet -srcfolder "$stage" -volname "Deep End" -fs HFS+ -format UDRW -ov "$rw"
+  mount=$(hdiutil attach -readwrite -noverify -noautoopen "$rw" | awk -F'\t' '/\/Volumes\//{print $NF}')
+  # Icon centres match the drawing in DMGBackground.tiff (380 x 492 pt of window content).
+  osascript <<APPLESCRIPT
+tell application "Finder"
+  tell disk "$(basename "$mount")"
+    open
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set bounds of container window to {200, 120, 580, 640}
+    set opts to icon view options of container window
+    set arrangement of opts to not arranged
+    set icon size of opts to 96
+    set text size of opts to 12
+    set background picture of opts to file ".background:background.tiff"
+    set position of item "Deep End.app" of container window to {190, 90}
+    set position of item "Applications" of container window to {190, 364}
+    update without registering applications
+    delay 1
+    close
+  end tell
+end tell
+APPLESCRIPT
+  SetFile -a V "$mount/.background" 2>/dev/null || true
+  sync; hdiutil detach -quiet "$mount"
+  rm -f "$out"; hdiutil convert -quiet "$rw" -format UDZO -imagekey zlib-level=9 -o "$out"
+  rm -rf "$stage" "$rw"
+}
+
+if [[ "${1:-}" == "--dmg" ]]; then
+  [[ -d "build/Deep End.app" ]] || ./build.sh --no-install
+  make_dmg "build/Deep End.dmg"; echo "Built build/Deep End.dmg"
+  exit 0
+fi
 
 # --- Once: make the key and hand it to GitHub --------------------------------
 if [[ "${1:-}" == "--setup" ]]; then
@@ -67,6 +112,8 @@ if [[ "${1:-}" == "--publish" ]]; then
   ditto -c -k --sequesterRsrc "$STAGE" "$ZIP"
   rm -rf "$STAGE"
   printf '%s' "$DEEPEND_SIGNING_KEY" | "$SIGNER" sign "$ZIP" > "$ZIP.sig"
+  DMG="build/DeepEnd-$VERSION.dmg"
+  make_dmg "$DMG"
 
   # Someone may have pushed while this built: put the bump on top of their work,
   # and push the branch and tag together so a rejected push leaves no stray tag.
@@ -75,7 +122,7 @@ if [[ "${1:-}" == "--publish" ]]; then
   git pull -q --rebase origin "$BRANCH"
   git tag -a "$TAG" -m "Deep End $VERSION"
   git push -q --atomic origin "HEAD:refs/heads/$BRANCH" "$TAG"
-  gh release create "$TAG" "$ZIP" "$ZIP.sig" --title "Deep End $VERSION" --generate-notes --verify-tag
+  gh release create "$TAG" "$DMG" "$ZIP" "$ZIP.sig" --title "Deep End $VERSION" --generate-notes --verify-tag
   echo "Published $TAG."
   exit 0
 fi
