@@ -111,6 +111,7 @@ private struct PlanRow: View {
                         if selected { Capsule().fill(Theme.red).frame(height: 1.5).offset(y: 3).transition(.opacity) }
                     }
                 Spacer(minLength: 8)
+                if done, let entry = timer.stats.today.entries[safe: index] { took(entry, hovered: hovered) }
                 if hovered && !done {
                     if timer.canRemoveSession(at: index) {
                         CircleButton(symbol: "xmark", label: "Remove this session", iconSize: 8.5, size: 20, weight: .bold, quiet: true) {
@@ -133,6 +134,19 @@ private struct PlanRow: View {
                 }
             }
         }
+    }
+
+    /// Once a session is done, how long it took; hovered, when it ran.
+    private func took(_ entry: DailyStats.Entry, hovered: Bool) -> some View {
+        let start = entry.endedAt.addingTimeInterval(-entry.seconds)
+        return Group {
+            if hovered {
+                Text("\(start.formatted(date: .omitted, time: .shortened))–\(entry.endedAt.formatted(date: .omitted, time: .shortened))")
+            } else {
+                Text(DailyStats.durationText(entry.seconds))
+            }
+        }
+        .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.tertiary).contentTransition(.opacity)
     }
 
     private func bullet(done: Bool = false) -> some View {
