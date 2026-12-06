@@ -33,14 +33,17 @@ final class PopoverState {
     /// Where an edited session's name is kept: the timer's title (the running or next session), its note, or nowhere (done).
     enum NameSource { case title, note, fixed }
     var noteNameSource = NameSource.note
+    /// Where the caret goes when writing starts: the name (nil) or a point, so one click lands where you clicked.
+    var noteCaret: Int?
 
     /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
     var editingText: Bool { editingTime || editingTitle || editingSession != nil }
 
     func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) }; commitNote(timer) }
 
-    func beginNote(_ index: Int, kind: SessionPlan.Kind, timer: TimerModel) {
+    func beginNote(_ index: Int, kind: SessionPlan.Kind, timer: TimerModel, caret: Int? = nil) {
         commitNote(timer)
+        noteCaret = caret
         let source: NameSource = switch kind {
         case .done: .fixed
         case .current, .next: .title

@@ -75,18 +75,11 @@ private struct PlanRow: View {
             }
             .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(background(hovered: hovered)))
             .contentShape(Rectangle())
-            .onTapGesture { if !editing && !done { ui.beginNote(index, kind: segment.kind, timer: timer) } }
+            .onTapGesture { write(caret: nil) }
             .animation(Theme.spring, value: editing)
         }
         .onAppear { withAnimation(Theme.spring.delay(0.12 + Double(min(index, 8)) * 0.04)) { appeared = true } }
-    }
-
-    private func background(hovered: Bool) -> Color {
-        if editing { return Color.primary.opacity(0.05) }
-        if selected { return Color.primary.opacity(0.08) }
-        return hovered && !done ? Theme.fill : .clear
     }
 
     private func summary(hovered: Bool) -> some View {
@@ -94,8 +87,13 @@ private struct PlanRow: View {
             HStack(spacing: 6) {
                 Text(name.isEmpty ? placeholder : name)
                     .font(.system(size: 13.5, weight: name.isEmpty ? .medium : .semibold))
-                    .foregroundStyle(name.isEmpty ? AnyShapeStyle(.tertiary) : done ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                    .foregroundStyle(name.isEmpty ? AnyShapeStyle((hovered || selected) && !done ? .secondary : .tertiary)
+                                     : done ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                     .lineLimit(1)
+                    .overlay(alignment: .bottom) {
+                        // The row ↑ ↓ are on: a short red underline, not a box.
+                        if selected { Capsule().fill(Theme.red).frame(height: 1.5).offset(y: 3).transition(.opacity) }
+                    }
                 Spacer(minLength: 8)
                 if hovered && !done {
                     Text(note.points.isEmpty ? "Add points" : "Edit").font(.system(size: 12)).foregroundStyle(.secondary).transition(.opacity)
@@ -115,6 +113,8 @@ private struct PlanRow: View {
                         .buttonStyle(.plain).pointerStyle(.link).help(point.done ? "Not done yet" : "Done")
                     Text(point.text).font(.system(size: 12.5)).strikethrough(point.done, color: .secondary.opacity(0.5))
                         .foregroundStyle(point.done ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary)).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        .onTapGesture { write(caret: k) }
                 }
             }
         }
@@ -150,11 +150,21 @@ private struct PlanRow: View {
             }
         }
         Text("↩ new point   ⌘↩ new session   esc done").font(.system(size: 10.5)).foregroundStyle(.tertiary).padding(.top, 4)
-            .onAppear { focus = ui.noteDraft.title.isEmpty && ui.noteNameSource != .fixed ? .name : .point(max(0, ui.noteDraft.points.count - 1)) }
+            .onAppear {
+                let target: Field = if let k = ui.noteCaret { .point(k) } else if ui.noteNameSource == .fixed { .point(0) } else { .name }
+                // The fields exist only after this pass, so the caret is placed on the next one.
+                DispatchQueue.main.async { focus = target }
+            }
             .onExitCommand { ui.commitNote(timer) }
     }
 
     // MARK: Actions
+
+    private func write(caret: Int?) {
+        guard !editing else { return }
+        if done && caret == nil { return }  // a finished session's name is its record; its points can still be ticked or edited
+        ui.beginNote(index, kind: segment.kind, timer: timer, caret: caret)
+    }
 
     static func addSession(after index: Int, timer: TimerModel, ui: PopoverState) {
         ui.commitNote(timer)
