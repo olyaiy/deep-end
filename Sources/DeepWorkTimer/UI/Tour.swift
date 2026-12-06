@@ -51,11 +51,12 @@ struct TourView: View {
 }
 
 private enum Slide: CaseIterable {
-    case timer, blocking, music, desk, silence, breaks, agents
+    case timer, plan, blocking, music, desk, silence, breaks, agents
 
     var sentence: String {
         switch self {
         case .timer: "Drag around the dial to set how long, then press Start."
+        case .plan: "Click the dots to plan your day: a name and a few points for each session."
         case .blocking: "Pick the sites that pull you away. They stay blocked until the session ends."
         case .music: "Connect Spotify and your focus music starts with every session."
         case .desk: "Your desktop icons hide and the wallpaper goes calm while you work."
@@ -67,7 +68,7 @@ private enum Slide: CaseIterable {
 
     var accent: Color {
         switch self {
-        case .timer, .blocking: Theme.red
+        case .timer, .plan, .blocking: Theme.red
         case .music, .breaks: Theme.green
         case .silence: .purple
         case .desk, .agents: .clear
@@ -77,6 +78,7 @@ private enum Slide: CaseIterable {
     @ViewBuilder @MainActor var picture: some View {
         switch self {
         case .timer: TimerPicture()
+        case .plan: PlanPicture()
         case .blocking: BlockingPicture()
         case .music: MusicPicture()
         case .desk: DeskPicture()
@@ -120,6 +122,32 @@ private struct TimerPicture: View {
             }
             .offset(x: r * sin(a), y: -r * cos(a))
         }
+    }
+}
+
+/// Three sessions as the footer's list shows them: a dot, a name, its points.
+private struct PlanPicture: View {
+    private let rows: [(SessionPlan.Kind, String, [String])] = [(.done(completed: true), "Inbox zero", ["Reply to Sam"]),
+                                                                 (.next, "Essay", ["Outline", "Write the intro"]), (.planned, "Session 3", [])]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(rows.indices, id: \.self) { i in
+                HStack(alignment: .top, spacing: 12) {
+                    SessionDot(kind: rows[i].0).frame(width: 10, height: 10).padding(.top, 4)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(rows[i].1).font(.system(size: 13.5, weight: i == 2 ? .medium : .semibold))
+                            .foregroundStyle(i == 2 ? AnyShapeStyle(.tertiary) : i == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        ForEach(rows[i].2, id: \.self) { point in
+                            HStack(spacing: 8) {
+                                Circle().fill(i == 0 ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary)).frame(width: 4.5, height: 4.5)
+                                Text(point).font(.system(size: 12)).strikethrough(i == 0, color: .secondary.opacity(0.5)).foregroundStyle(i == 0 ? .tertiary : .secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 220, alignment: .leading)
     }
 }
 

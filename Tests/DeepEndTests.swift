@@ -92,6 +92,29 @@ struct TimerTests {
         #expect(throws: ToolError.self) { try idle.addTime(5) }
     }
 
+    @Test func theNextSessionTakesItsPlannedName() {
+        let timer = running()
+        timer.intention = "Inbox"
+        timer.stats.setNote(SessionNote(title: "Essay", points: [.init(text: "Outline")]), at: 1)
+        timer.stop()
+        #expect(timer.intention == "Essay" && timer.stats.today.entries.first?.intention == "Inbox")
+        #expect(timer.stats.note(at: 1).points.map(\.text) == ["Outline"])
+        let unplanned = running()
+        unplanned.intention = "Reading"
+        unplanned.stop()
+        #expect(unplanned.intention == "Reading")  // nothing planned: the name carries on as before
+    }
+
+    @Test func readsDaysSavedBeforeSessionNotes() throws {
+        let json = #"{"day":"2026-12-01","sessions":1,"focusSeconds":3000,"entries":[{"intention":"Inbox","seconds":3000,"endedAt":786543210,"completed":true}]}"#
+        let day = try JSONDecoder().decode(DailyStats.self, from: Data(json.utf8))
+        #expect(day.notes.isEmpty && day.entries.count == 1)
+        var planned = day
+        planned.notes = [SessionNote(title: "Essay", points: [.init(text: "Intro", done: true)])]
+        let again = try JSONDecoder().decode(DailyStats.self, from: JSONEncoder().encode(planned))
+        #expect(again.notes == planned.notes)
+    }
+
     @Test func readsSnapshotsWrittenByEarlierBuilds() throws {
         // As v0.2.0 wrote it: dates as seconds since 2001, nil fields left out.
         let json = #"{"phase":"idle","phaseDuration":3000,"cycleCount":2,"pendingBreak":"shortBreak","pendingBreakSince":786543210,"lastFinished":{"elapsed":3000,"cycleBefore":1,"recorded":true,"completed":true,"day":"2025-12-04"}}"#

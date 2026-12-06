@@ -9,6 +9,7 @@ struct FooterView: View {
     @AppStorage(.musicEnabled) private var musicEnabled: Bool
     @AppStorage(.askedOpenAtLogin) private var askedOpenAtLogin: Bool
     @AppStorage(.offeredTour) private var offeredTour: Bool
+    @Namespace private var planDots
     private static let goalOptions = [60, 120, 180, 240, 300, 360, 480]
 
     var body: some View {
@@ -60,7 +61,13 @@ struct FooterView: View {
 
     private var today: some View {
         // The running session's dot fills up as it goes; that's the only part that changes over time.
-        TimelineView(.periodic(from: .now, by: timer.phase == .work ? 5 : 3600)) { context in row(plan(at: context.date)) }
+        TimelineView(.periodic(from: .now, by: timer.phase == .work ? 5 : 3600)) { context in
+            let plan = plan(at: context.date)
+            VStack(spacing: 0) {
+                row(plan)
+                if ui.planOpen { DayPlanView(plan: plan, dots: planDots, goalMet: timer.stats.today.focusSeconds >= TimeInterval(goalMinutes * 60)) }
+            }
+        }
     }
 
     private func row(_ plan: SessionPlan) -> some View {
@@ -102,21 +109,43 @@ struct FooterView: View {
     private func setGoal(sessions: Int) { goalMinutes = min(12, max(1, sessions)) * max(1, workMinutes) }
 
     /// The dots, with − and + in the gaps either side while hovered (so nothing moves) to change today's goal.
+    /// Clicking them opens today's sessions; hovering lights a pill behind them and brings in the arrow that says so.
     private func dots(_ plan: SessionPlan, goalMet: Bool) -> some View {
-        SessionDots(plan: plan, goalMet: goalMet)
+        let open = ui.planOpen, lit = ui.dotsHovered && !open
+        return HStack(spacing: 2) {
+            Group {
+                // While open the dots live in the list's rows; their room stays so the footer doesn't shift.
+                if open { Color.clear.frame(width: CGFloat(min(plan.segments.count, SessionDots.maxDots)) * 16 - 6, height: 10) }
+                else { SessionDots(plan: plan, goalMet: goalMet, matched: planDots) }
+            }
             .animation(Theme.spring, value: plan)
-            // The hover area reaches into the gaps where − and + appear so they don't vanish; negative padding keeps the size.
-            .padding(.vertical, 8).padding(.horizontal, 22).contentShape(Rectangle())
+            // The hover area reaches into the gaps where − and + appear so they don't vanish.
+            .padding(.vertical, 8).padding(.horizontal, 22)
+            .background(Capsule().fill(Theme.fill).opacity(lit ? 1 : 0).scaleEffect(lit ? 1 : 0.94))
             .overlay(alignment: .leading) {
-                if ui.dotsHovered { goalButton("minus", "One session less", enabled: goalSessions > 1, by: -1).offset(x: 2) }
+                if lit { goalButton("minus", "One session less", enabled: goalSessions > 1, by: -1).offset(x: 2) }
             }
             .overlay(alignment: .trailing) {
-                if ui.dotsHovered { goalButton("plus", "One session more", enabled: goalSessions < 12, by: 1).offset(x: -2) }
+                if lit { goalButton("plus", "One session more", enabled: goalSessions < 12, by: 1).offset(x: -2) }
             }
-            .onHover { inside in withAnimation(Theme.spring) { ui.dotsHovered = inside } }
-            .padding(.horizontal, -22)
-            // Room for − between the date and the first dot.
-            .padding(.leading, 8)
+            Image(systemName: "chevron.down").font(.system(size: 9.5, weight: .bold)).foregroundStyle(.secondary)
+                .rotationEffect(.degrees(open ? 180 : 0))
+                .opacity(lit || open ? 1 : 0).offset(x: lit || open ? 0 : -4)
+                .frame(width: 14, height: 26)
+        }
+        .padding(.trailing, 4).contentShape(Rectangle())
+        .onTapGesture { togglePlan() }
+        .onHover { inside in withAnimation(Theme.spring) { ui.dotsHovered = inside } }
+        .help(open ? "Hide today's sessions" : "Plan today's sessions")
+        .padding(.leading, -22).padding(.trailing, -4)
+        // Room for − between the date and the first dot.
+        .padding(.leading, 8)
+    }
+
+    private func togglePlan() {
+        if ui.planOpen { ui.commitNote(timer) }
+        ui.hoveredDot = nil
+        withAnimation(Theme.morph) { ui.planOpen.toggle() }
     }
 
     private func goalButton(_ symbol: String, _ label: String, enabled: Bool, by step: Int) -> some View {
@@ -201,16 +230,19 @@ private struct DateButton: View {
 struct SessionDots: View {
     let plan: SessionPlan
     var goalMet = false
+    /// Each dot travels to its row when today's sessions open.
+    let matched: Namespace.ID
     @Environment(PopoverState.self) private var ui
     /// More than this and the rest collapse into "+N".
-    private let maxDots = 8
+    static let maxDots = 8
 
     var body: some View {
-        let segments = Array(plan.segments.prefix(maxDots)), hidden = plan.segments.count - segments.count
+        let segments = Array(plan.segments.prefix(Self.maxDots)), hidden = plan.segments.count - segments.count
         HStack(spacing: 6) {
             ForEach(segments.indices, id: \.self) { i in
-                dot(segments[i])
+                SessionDot(kind: segments[i].kind, goalMet: goalMet)
                     .frame(width: 10, height: 10)
+                    .matchedGeometryEffect(id: i, in: matched)
                     .scaleEffect(ui.hoveredDot == i ? 1.35 : 1)
                     .opacity(ui.hoveredDot == nil || ui.hoveredDot == i ? 1 : 0.55)
                     // A bigger target than the 10pt dot, so it's easy to land on.
@@ -225,9 +257,14 @@ struct SessionDots: View {
         .accessibilityLabel("\(plan.doneCount) of \(plan.segments.count) sessions done today")
     }
 
-    @ViewBuilder
-    private func dot(_ segment: SessionPlan.Segment) -> some View {
-        switch segment.kind {
+}
+
+/// One session as a dot: filled when done, a pie while running, a ring still to come.
+struct SessionDot: View {
+    let kind: SessionPlan.Kind
+    var goalMet = false
+    var body: some View {
+        switch kind {
         case .done: Circle().fill(goalMet ? Theme.green : Theme.red)
         case .current(let progress):
             ZStack {

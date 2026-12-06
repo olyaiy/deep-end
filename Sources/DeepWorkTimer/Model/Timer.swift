@@ -252,6 +252,9 @@ final class TimerModel {
         state.workStartedAt = nil
         guard elapsed >= 60 else { return false }
         stats.record(.init(intention: intention, seconds: elapsed, endedAt: endedAt, completed: completed))
+        // The next session takes the name it was planned with.
+        let next = stats.note(at: stats.today.entries.count).title
+        if !next.isEmpty { intention = next }
         return true
     }
 

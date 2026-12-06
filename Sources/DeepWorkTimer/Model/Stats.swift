@@ -13,6 +13,8 @@ struct DailyStats: Codable, Identifiable {
     var sessions = 0
     var focusSeconds: TimeInterval = 0
     var entries: [Entry] = []
+    /// What each of the day's sessions is for, by position: the first done session is 0.
+    var notes: [SessionNote] = []
     var id: String { day }
     init(day: String, sessions: Int = 0, focusSeconds: TimeInterval = 0, entries: [Entry] = []) {
         (self.day, self.sessions, self.focusSeconds, self.entries) = (day, sessions, focusSeconds, entries)
@@ -23,6 +25,7 @@ struct DailyStats: Codable, Identifiable {
         sessions = try c.decodeIfPresent(Int.self, forKey: .sessions) ?? 0
         focusSeconds = try c.decodeIfPresent(TimeInterval.self, forKey: .focusSeconds) ?? 0
         entries = try c.decodeIfPresent([Entry].self, forKey: .entries) ?? []
+        notes = try c.decodeIfPresent([SessionNote].self, forKey: .notes) ?? []
     }
 
     static let keyFormatter: DateFormatter = {
@@ -36,6 +39,16 @@ struct DailyStats: Codable, Identifiable {
         if minutes < 60 { return "\(minutes)m" }
         return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
     }
+}
+
+/// A session's plan: a few points to get through, ticked off as they're done. Its name is the session's title.
+struct SessionNote: Codable, Equatable {
+    struct Point: Codable, Equatable, Hashable {
+        var text: String
+        var done = false
+    }
+    var title = ""
+    var points: [Point] = []
 }
 
 /// Every day's stats, read once and kept in memory. Changes write only that day's key.
@@ -68,6 +81,11 @@ final class StatsStore {
     }
     func record(_ entry: DailyStats.Entry) {
         update { $0.focusSeconds += entry.seconds; if entry.completed { $0.sessions += 1 }; $0.entries.append(entry) }
+    }
+    func note(at index: Int) -> SessionNote { today.notes[safe: index] ?? SessionNote() }
+    func setNote(_ note: SessionNote, at index: Int) {
+        guard index >= 0, note != self.note(at: index) else { return }
+        update { while $0.notes.count <= index { $0.notes.append(SessionNote()) }; $0.notes[index] = note }
     }
     /// Takes back today's last entry (a finished session that's being carried on).
     func removeLast(seconds: TimeInterval, completed: Bool) {

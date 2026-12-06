@@ -23,11 +23,39 @@ final class PopoverState {
     var choiceHint: String?
     /// The slide the tour is on, while it shows in place of the timer.
     var tourStep: Int?
+    /// Today's sessions, opened from the footer's dots.
+    var planOpen = false
+    /// The session whose name and points are being written, and the draft.
+    var editingSession: Int?
+    var noteDraft = SessionNote()
+    /// Where an edited session's name is kept: the timer's title (the running or next session), its note, or nowhere (done).
+    enum NameSource { case title, note, fixed }
+    var noteNameSource = NameSource.note
 
     /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
-    var editingText: Bool { editingTime || editingTitle }
+    var editingText: Bool { editingTime || editingTitle || editingSession != nil }
 
-    func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) } }
+    func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) }; commitNote(timer) }
+
+    func beginNote(_ index: Int, name: String, source: NameSource, timer: TimerModel) {
+        commitNote(timer)
+        noteDraft = timer.stats.note(at: index)
+        if source == .title { noteDraft.title = name }
+        if noteDraft.points.isEmpty { noteDraft.points = [.init(text: "")] }  // ready for the first point
+        noteNameSource = source
+        editingSession = index
+    }
+
+    /// Saves the draft, dropping empty points; a title-named session's name goes to the timer.
+    func commitNote(_ timer: TimerModel) {
+        guard let index = editingSession else { return }
+        editingSession = nil
+        var note = noteDraft
+        note.title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        note.points = note.points.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        if noteNameSource == .title { timer.intention = note.title; note.title = timer.stats.note(at: index).title }
+        timer.stats.setNote(note, at: index)
+    }
 
     func beginTitleEdit(_ timer: TimerModel) {
         titleDraft = timer.intention
@@ -130,6 +158,7 @@ struct MenuContentView: View {
         .background(Color.clear.contentShape(Rectangle()).onTapGesture {
             if ui.editingTitle { ui.commitTitle(timer) }
             if ui.editingTime { ui.editingTime = false }
+            ui.commitNote(timer)
         })
     }
 }
