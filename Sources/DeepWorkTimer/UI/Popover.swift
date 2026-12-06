@@ -21,6 +21,8 @@ final class PopoverState {
     var footerHovered = false
     /// What the hovered "10 more minutes" / "Skip break" link does.
     var choiceHint: String?
+    /// The slide the tour is on, while it shows in place of the timer.
+    var tourStep: Int?
 
     /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
     var editingText: Bool { editingTime || editingTitle }
@@ -84,6 +86,20 @@ struct MenuContentView: View {
 
     var body: some View {
         let p = Presentation(timer)
+        Group { if let step = ui.tourStep { TourView(step: step) } else { timerView(p) } }
+        .frame(width: 420)
+        // The translucent menu bar window lets a dark wallpaper show through as murky grey in light mode.
+        .background(colorScheme == .light ? Color.white.opacity(0.86) : .clear)
+        .tint(Theme.red)
+        .contextMenu {
+            Button("How Deep End works") { withAnimation(Theme.morph) { ui.tourStep = 0 } }
+            Button("Settings…") { SettingsWindow.show() }
+            Divider()
+            Button("Quit Deep End") { NSApp.terminate(nil) }
+        }
+    }
+
+    private func timerView(_ p: Presentation) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 18) {
                 DialView(p: p).frame(width: DialView.size, height: DialView.size)
@@ -106,11 +122,7 @@ struct MenuContentView: View {
             Divider().opacity(0.6)
             FooterView()
         }
-        .frame(width: 420)
-        // The translucent menu bar window lets a dark wallpaper show through as murky grey in light mode.
-        .background(colorScheme == .light ? Color.white.opacity(0.86) : .clear)
         .overlay(alignment: .topTrailing) { SettingsButton().padding(8) }
-        .tint(Theme.red)
         .animation(Theme.morph, value: p.phase).animation(Theme.morph, value: p.paused).animation(Theme.morph, value: ui.confirmEnd)
         .onChange(of: p.phase) { ui.confirmEnd = false; ui.editingTime = false; ui.editingTitle = false }
         .background { HiddenShortcuts(p: p) }
@@ -119,11 +131,6 @@ struct MenuContentView: View {
             if ui.editingTitle { ui.commitTitle(timer) }
             if ui.editingTime { ui.editingTime = false }
         })
-        .contextMenu {
-            Button("Settings…") { SettingsWindow.show() }
-            Divider()
-            Button("Quit Deep End") { NSApp.terminate(nil) }
-        }
     }
 }
 

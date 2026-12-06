@@ -174,7 +174,7 @@ enum AgentClient: String, CaseIterable, Identifiable {
 }
 
 /// Each agent's icon: the installed app's (the Claude app), otherwise the one in Resources/AgentIcons.
-private struct AgentIcon: View {
+struct AgentIcon: View {
     let client: AgentClient
     private static var cache: [AgentClient: NSImage] = [:]
     var body: some View {

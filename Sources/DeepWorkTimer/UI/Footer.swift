@@ -8,11 +8,13 @@ struct FooterView: View {
     @AppStorage(.workMinutes) private var workMinutes: Int
     @AppStorage(.musicEnabled) private var musicEnabled: Bool
     @AppStorage(.askedOpenAtLogin) private var askedOpenAtLogin: Bool
+    @AppStorage(.offeredTour) private var offeredTour: Bool
     private static let goalOptions = [60, 120, 180, 240, 300, 360, 480]
 
     var body: some View {
         // Asked once, in the footer rather than a dialog; the answer can be changed in settings.
-        if ui.editingTitle && !ui.suggestions.isEmpty { keyHints } else if !askedOpenAtLogin && !LoginItem.enabled { loginPrompt } else { today }
+        if ui.editingTitle && !ui.suggestions.isEmpty { keyHints } else if !askedOpenAtLogin && !LoginItem.enabled { loginPrompt }
+        else if !offeredTour { tourPrompt } else { today }
     }
 
     /// While recent names show, the footer says how to pick one, so the list itself stays short.
@@ -42,6 +44,18 @@ struct FooterView: View {
         }
         .buttonStyle(.plain).pointerStyle(.link).font(.system(size: 12.5))
         .padding(.leading, 20).padding(.trailing, 16).frame(height: 44)
+    }
+
+    /// Offered once; the popover's right-click menu has it after that.
+    private var tourPrompt: some View {
+        HStack(spacing: 6) {
+            Text("New here?").foregroundStyle(.secondary)
+            Button("See how it works") { offeredTour = true; withAnimation(Theme.morph) { ui.tourStep = 0 } }.fontWeight(.semibold)
+            Spacer(minLength: 8)
+            CircleButton(symbol: "xmark", label: "Not now", quiet: true) { offeredTour = true }
+        }
+        .buttonStyle(.plain).pointerStyle(.link).font(.system(size: 12.5))
+        .padding(.leading, 20).padding(.trailing, 12).frame(height: 44)
     }
 
     private var today: some View {
