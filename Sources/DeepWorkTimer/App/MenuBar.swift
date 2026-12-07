@@ -13,12 +13,14 @@ final class MenuBarController: NSObject {
     private var ticker: Timer?
     private var prefs: PrefObserver?
     private var pendingShrink: DispatchWorkItem?
+    private let idealSize: () -> NSSize
     var isOpen: Bool { panel.isVisible }
     init(timer: TimerModel) {
         self.timer = timer
         var fit: (CGFloat) -> Void = { _ in }
         let host = NSHostingController(rootView: PopoverHost(state: popover, fit: { fit($0) }).environment(timer))
         host.sizingOptions = []
+        idealSize = { host.sizeThatFits(in: .zero) }
         panel = MenuPanel(contentViewController: host)
         super.init()
         fit = { [weak self] in self?.fit(height: $0) }
@@ -42,8 +44,8 @@ final class MenuBarController: NSObject {
             // The content only exists while the window is open; build it before placing the window.
             popover.isOpen = true
             pendingShrink?.cancel()
-            // Room to lay out in; the content then measures itself and `fit` trims the window to it.
-            panel.setContentSize(NSSize(width: 420, height: 1200))
+            // Its exact size before it's shown, so the first frame is already laid out where it stays.
+            panel.setContentSize(idealSize())
             panel.contentViewController?.view.layoutSubtreeIfNeeded()
         }
         position()
@@ -174,6 +176,8 @@ private struct PopoverHost: View {
         if state.isOpen {
             MenuContentView()
                 .environment(state)
+                // Always its full height: squeezed into the old window for a frame, the rows would pile up and then spring apart.
+                .fixedSize(horizontal: false, vertical: true)
                 .background(VisualEffectBackground())
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit($0) }
