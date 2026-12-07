@@ -12,14 +12,16 @@ final class MenuBarController: NSObject {
     private var clickMonitor: Any?
     private var ticker: Timer?
     private var prefs: PrefObserver?
-    private var resizeObserver: Any?
+    private var pendingShrink: DispatchWorkItem?
     var isOpen: Bool { panel.isVisible }
     init(timer: TimerModel) {
         self.timer = timer
-        let host = NSHostingController(rootView: PopoverHost(state: popover).environment(timer))
-        host.sizingOptions = .preferredContentSize
+        var fit: (CGFloat) -> Void = { _ in }
+        let host = NSHostingController(rootView: PopoverHost(state: popover, fit: { fit($0) }).environment(timer))
+        host.sizingOptions = []
         panel = MenuPanel(contentViewController: host)
         super.init()
+        fit = { [weak self] in self?.fit(height: $0) }
         Self.shared = self
         if let button = statusItem.button {
             button.target = self
@@ -30,10 +32,6 @@ final class MenuBarController: NSObject {
         }
         observeTimer()
         prefs = PrefObserver([.showTimeInMenuBar]) { [weak self] _ in self?.updateButton() }
-        // Keep the window pinned under the menu bar if its content changes height.
-        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.position() }
-        }
     }
 
     // MARK: Opening and closing
@@ -43,6 +41,9 @@ final class MenuBarController: NSObject {
             timer.forgetStaleTitle()
             // The content only exists while the window is open; build it before placing the window.
             popover.isOpen = true
+            pendingShrink?.cancel()
+            // Room to lay out in; the content then measures itself and `fit` trims the window to it.
+            panel.setContentSize(NSSize(width: 420, height: 1200))
             panel.contentViewController?.view.layoutSubtreeIfNeeded()
         }
         position()
@@ -88,6 +89,23 @@ final class MenuBarController: NSObject {
         let size = panel.frame.size, visible = screen.visibleFrame
         let x = min(max(buttonFrame.midX - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
         panel.setFrameTopLeftPoint(NSPoint(x: x, y: buttonFrame.minY - 6))
+    }
+
+    /// The window follows the content's height with its top held under the menu bar. SwiftUI's own window sizing
+    /// centres the old content in the new size and slides it, which moves everything; this keeps it still.
+    /// Growing happens at once so the content animates into the room; shrinking waits until it has animated away.
+    private func fit(height: CGFloat) {
+        pendingShrink?.cancel()
+        let resize = { [weak self] in
+            guard let self, self.panel.frame.height != height else { return }
+            let frame = self.panel.frame
+            self.panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
+            self.panel.invalidateShadow()
+        }
+        guard height < panel.frame.height, panel.isVisible else { return resize() }
+        let work = DispatchWorkItem { MainActor.assumeIsolated { resize() } }
+        pendingShrink = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
     // MARK: Status item
@@ -144,28 +162,6 @@ private final class MenuPanel: NSPanel {
     }
     override var canBecomeKey: Bool { true }
 
-    /// The content grows and shrinks (today's sessions opening); the top stays under the menu bar. AppKit would grow a
-    /// window from its bottom edge, moving everything up a frame before it's put back, so the top is held here instead.
-    /// Growing happens at once and the content animates into the room; shrinking waits until the content has animated away.
-    private var settle: DispatchWorkItem?
-    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        guard isVisible, frameRect.size != frame.size else { return super.setFrame(frameRect, display: flag) }
-        let target = NSRect(x: frame.minX, y: frame.maxY - frameRect.height, width: frameRect.width, height: frameRect.height)
-        settle?.cancel()
-        let shrinking = target.height < frame.height
-        if !shrinking { super.setFrame(target, display: flag) }
-        let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if shrinking { self.place(target) }
-                self.invalidateShadow()  // the shadow follows the content's new outline
-            }
-        }
-        settle = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
-    }
-    private func place(_ rect: NSRect) { super.setFrame(rect, display: true) }
-
     /// Escape closes it, like a menu.
     override func cancelOperation(_ sender: Any?) { MainActor.assumeIsolated { MenuBarController.shared?.close() } }
 }
@@ -173,12 +169,14 @@ private final class MenuPanel: NSPanel {
 /// Only exists while the popover is open: a closed popover does no work at all.
 private struct PopoverHost: View {
     let state: PopoverState
+    let fit: (CGFloat) -> Void
     var body: some View {
         if state.isOpen {
             MenuContentView()
                 .environment(state)
                 .background(VisualEffectBackground())
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit($0) }
                 // Pinned to the top, so while the window is taller than the content (it shrinks last) nothing moves.
                 .frame(maxHeight: .infinity, alignment: .top)
         }
