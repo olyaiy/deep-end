@@ -1,257 +1,197 @@
 import SwiftUI
 
-/// Today's sessions, opened from the footer: a row each, its name and under it its points.
-/// ↑ ↓ pick a row, ↩ writes in it, ⌫ takes a planned one out, ⌘↩ adds one after it.
-struct DayPlanView: View {
-    let plan: SessionPlan
-    var goalMet = false
-    @Environment(TimerModel.self) private var timer
-    @Environment(PopoverState.self) private var ui
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(plan.segments.indices, id: \.self) { i in
-                PlanRow(index: i, segment: plan.segments[i], goalMet: goalMet)
-            }
-            addRow
-        }
-        .padding(.horizontal, 8).padding(.bottom, 10)
-        .background { if !ui.editingText { keys } }
-    }
-
-    /// Another session at the end, one more onto today's goal. Quiet until hovered.
-    private var addRow: some View {
-        Hoverable { hovered in
-            Button { PlanRow.addSession(after: plan.segments.count - 1, timer: timer, ui: ui) } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "plus").font(.system(size: 8, weight: .bold)).frame(width: 10, height: 10)
-                    Text("Add a session").font(.system(size: 12.5, weight: .medium))
-                }
-                .foregroundStyle(hovered ? .secondary : .quaternary)
-                .padding(.leading, 14).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).pointerStyle(.link)
-        }
-    }
-
-    private var keys: some View {
-        ZStack {
-            Button("") { move(1) }.keyboardShortcut(.downArrow, modifiers: [])
-            Button("") { move(-1) }.keyboardShortcut(.upArrow, modifiers: [])
-            Button("") { PlanRow.addSession(after: ui.selectedSession ?? plan.segments.count - 1, timer: timer, ui: ui) }
-                .keyboardShortcut(.return, modifiers: .command)
-            if let i = ui.selectedSession, let segment = plan.segments[safe: i] {
-                Button("") { if !PlanRow.isDone(segment.kind) { ui.beginNote(i, kind: segment.kind, timer: timer) } }
-                    .keyboardShortcut(.return, modifiers: [])
-                Button("") { PlanRow.remove(i, timer: timer, ui: ui) }.keyboardShortcut(.delete, modifiers: [])
-                Button("") { ui.selectedSession = nil }.keyboardShortcut(.cancelAction)
-            }
-        }
-        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
-    }
-
-    private func move(_ step: Int) {
-        let last = plan.segments.count - 1
-        guard last >= 0 else { return }
-        withAnimation(Theme.spring) { ui.selectedSession = min(last, max(0, (ui.selectedSession ?? (step > 0 ? -1 : last + 1)) + step)) }
-    }
+/// A line in today's sessions that takes the caret.
+enum PlanLine: Hashable {
+    case name(Int), point(Int, Int), newPoint(Int)
+    var row: Int { switch self { case .name(let i), .point(let i, _), .newPoint(let i): i } }
 }
 
-private struct PlanRow: View {
-    let index: Int
-    let segment: SessionPlan.Segment
+/// Today's sessions, opened from the footer's dots: each name and its points are written in place, one click to type.
+/// ↩ goes to a new point, ⌫ on an empty line removes it (on an empty name, the session), ⌘↩ adds a session, ↑ ↓ move.
+struct DayPlanView: View {
+    let plan: SessionPlan
     let goalMet: Bool
     @Environment(TimerModel.self) private var timer
     @Environment(PopoverState.self) private var ui
-    @Local private var appeared = false
-    @FocusState private var focus: Field?
-    enum Field: Hashable { case name, point(Int) }
-
-    static func isDone(_ kind: SessionPlan.Kind) -> Bool { if case .done = kind { true } else { false } }
-    private var done: Bool { Self.isDone(segment.kind) }
-    private var editing: Bool { ui.editingSession == index }
-    private var selected: Bool { ui.selectedSession == index }
-    private var note: SessionNote { timer.stats.note(at: index) }
-    private var name: String { timer.sessionName(at: index) }
-    private var placeholder: String { "Session \(index + 1)" }
+    @FocusState private var focus: PlanLine?
+    /// The point being written under the focused session; it joins the list on ↩ or when the caret leaves.
+    @Local private var draft = ""
 
     var body: some View {
-        Hoverable { hovered in
-            HStack(alignment: .top, spacing: 12) {
-                SessionDot(kind: segment.kind, goalMet: goalMet).frame(width: 10, height: 10)
-                    .scaleEffect((hovered || selected) && !editing ? 1.3 : 1).padding(.top, 5)
-                VStack(alignment: .leading, spacing: 0) {
-                    if editing { editor } else { summary(hovered: hovered) }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(plan.segments.indices, id: \.self) { row($0) }
+            Hoverable { hovered in
+                Button { addSession(after: plan.segments.count - 1) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "plus").font(.system(size: 8, weight: .bold)).frame(width: 10, height: 10)
+                        Text("Add a session").font(.system(size: 12.5, weight: .medium))
+                    }
+                    .foregroundStyle(hovered ? .secondary : .quaternary)
+                    .padding(.leading, 14).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).pointerStyle(.link)
             }
-            // Rows arrive one after another from just above, dot and words together.
-            .opacity(appeared ? 1 : 0).offset(y: appeared ? 0 : -8)
-            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { write(caret: nil) }
-            .animation(Theme.spring, value: editing)
         }
-        .onAppear { withAnimation(Theme.spring.delay(0.12 + Double(min(index, 8)) * 0.04)) { appeared = true } }
+        .padding(.horizontal, 8).padding(.bottom, 10)
+        .background { if !ui.editingText { shortcuts } }
+        .onChange(of: focus) { old, new in
+            ui.planFocused = new != nil
+            left(old, for: new)
+        }
+        .onDisappear { left(focus, for: nil); ui.planFocused = false }
     }
 
-    private func summary(hovered: Bool) -> some View {
-        Group {
-            HStack(spacing: 6) {
-                Text(name.isEmpty ? placeholder : name)
-                    .font(.system(size: 13.5, weight: name.isEmpty ? .medium : .semibold))
-                    .foregroundStyle(name.isEmpty ? AnyShapeStyle((hovered || selected) && !done ? .secondary : .tertiary)
-                                     : done ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                    .lineLimit(1)
-                    .overlay(alignment: .bottom) {
-                        // The row ↑ ↓ are on: a short red underline, not a box.
-                        if selected { Capsule().fill(Theme.red).frame(height: 1.5).offset(y: 3).transition(.opacity) }
-                    }
-                Spacer(minLength: 8)
-                if done, let entry = timer.stats.today.entries[safe: index] { took(entry, hovered: hovered) }
-                if hovered && !done {
-                    if timer.canRemoveSession(at: index) {
-                        CircleButton(symbol: "xmark", label: "Remove this session", iconSize: 8.5, size: 20, weight: .bold, quiet: true) {
-                            Self.remove(index, timer: timer, ui: ui)
+    private func row(_ i: Int) -> some View {
+        let kind = plan.segments[i].kind, done = Self.isDone(kind), points = timer.stats.note(at: i).points
+        return Hoverable { hovered in
+            HStack(alignment: .top, spacing: 12) {
+                SessionDot(kind: kind, goalMet: goalMet).frame(width: 10, height: 10).scaleEffect(hovered ? 1.3 : 1).padding(.top, 5)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        // A finished session's name is its record; its points can still be ticked or written.
+                        if done {
+                            Text(timer.sessionName(at: i)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                            Spacer(minLength: 8)
+                            if let entry = timer.stats.today.entries[safe: i] { took(entry, hovered: hovered) }
+                        } else {
+                            field(.name(i), "Session \(i + 1)", Binding(get: { timer.sessionName(at: i) }, set: { timer.setSessionName($0, at: i) }))
+                                .font(.system(size: 13.5, weight: .semibold))
+                            if hovered && timer.canRemoveSession(at: i) {
+                                CircleButton(symbol: "xmark", label: "Remove this session", iconSize: 8.5, size: 20, weight: .bold, quiet: true) { remove(i) }
+                                    .transition(.opacity)
+                            }
                         }
-                        .help("Remove this session  ⌫").transition(.opacity)
+                    }
+                    .frame(height: 20)
+                    ForEach(points.indices, id: \.self) { k in
+                        HStack(spacing: 8) {
+                            // The bullet ticks the point off.
+                            Button { edit(i) { $0.points[k].done.toggle() } } label: { bullet(points[k].done) }
+                                .buttonStyle(.plain).pointerStyle(.link).help(points[k].done ? "Not done yet" : "Done")
+                            field(.point(i, k), "", Binding(get: { timer.stats.note(at: i).points[safe: k]?.text ?? "" },
+                                                            set: { text in edit(i) { if $0.points.indices.contains(k) { $0.points[k].text = text } } }))
+                                .font(.system(size: 12.5)).strikethrough(points[k].done, color: .secondary.opacity(0.5))
+                                .foregroundStyle(points[k].done ? .tertiary : .secondary)
+                        }
+                    }
+                    if focus?.row == i {
+                        HStack(spacing: 8) {
+                            bullet(false).opacity(0.5)
+                            field(.newPoint(i), points.isEmpty ? "What will you get done?" : "Another point", $draft).font(.system(size: 12.5))
+                        }
+                        .transition(.opacity)
                     }
                 }
             }
-            .frame(height: 20)
-            ForEach(Array(note.points.enumerated()), id: \.offset) { k, point in
-                HStack(spacing: 8) {
-                    // Clicking a point's bullet ticks it off.
-                    Button { toggle(k) } label: { bullet(done: point.done).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).pointerStyle(.link).help(point.done ? "Not done yet" : "Done")
-                    Text(point.text).font(.system(size: 12.5)).strikethrough(point.done, color: .secondary.opacity(0.5))
-                        .foregroundStyle(point.done ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary)).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        .onTapGesture { write(caret: k) }
-                }
-            }
+            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .onTapGesture { focus = done ? .newPoint(i) : .name(i) }
         }
+    }
+
+    /// A plain field that looks like the text it edits, with the keys that move between lines.
+    private func field(_ line: PlanLine, _ prompt: String, _ text: Binding<String>) -> some View {
+        TextField(prompt, text: text).textFieldStyle(.plain).lineLimit(1)
+            .focused($focus, equals: line)
+            .onSubmit { submit(line) }
+            .onKeyPress(.return, phases: .down) { press in
+                guard press.modifiers.contains(.command) else { return .ignored }
+                addSession(after: line.row)
+                return .handled
+            }
+            .onKeyPress(.upArrow) { step(line, -1); return .handled }
+            .onKeyPress(.downArrow) { step(line, 1); return .handled }
+            .onKeyPress(.delete) { text.wrappedValue.isEmpty && backspace(line) ? .handled : .ignored }
+            .onExitCommand { focus = nil }
     }
 
     /// Once a session is done, how long it took; hovered, when it ran.
     private func took(_ entry: DailyStats.Entry, hovered: Bool) -> some View {
-        let start = entry.endedAt.addingTimeInterval(-entry.seconds)
-        return Group {
-            if hovered {
-                Text("\(start.formatted(date: .omitted, time: .shortened))–\(entry.endedAt.formatted(date: .omitted, time: .shortened))")
-            } else {
-                Text(DailyStats.durationText(entry.seconds))
-            }
+        let time = { (date: Date) in date.formatted(date: .omitted, time: .shortened) }
+        return Text(hovered ? "\(time(entry.endedAt.addingTimeInterval(-entry.seconds)))–\(time(entry.endedAt))" : DailyStats.durationText(entry.seconds))
+            .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.tertiary).contentTransition(.opacity)
+    }
+
+    private func bullet(_ done: Bool) -> some View {
+        Circle().fill(done ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary)).frame(width: 5, height: 5).frame(width: 10, height: 20).contentShape(Rectangle())
+    }
+
+    /// With no line focused: ↓ and ↑ go to the first and last line, ⌘↩ adds a session.
+    private var shortcuts: some View {
+        ZStack {
+            Button("") { focus = lines.first }.keyboardShortcut(.downArrow, modifiers: [])
+            Button("") { focus = lines.last }.keyboardShortcut(.upArrow, modifiers: [])
+            Button("") { addSession(after: plan.segments.count - 1) }.keyboardShortcut(.return, modifiers: .command)
         }
-        .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(.tertiary).contentTransition(.opacity)
+        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func bullet(done: Bool = false) -> some View {
-        Circle().fill(done ? AnyShapeStyle(Theme.red) : AnyShapeStyle(.tertiary)).frame(width: 5, height: 5).frame(width: 10, height: 20)
-    }
+    // MARK: Editing
 
-    private var editor: some View {
-        @Bindable var ui = ui
-        return VStack(alignment: .leading, spacing: 0) {
-            if ui.noteNameSource == .fixed {
-                Text(name.isEmpty ? placeholder : name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary).frame(height: 20)
-            } else {
-                TextField(placeholder, text: $ui.noteDraft.title).textFieldStyle(.plain)
-                    .font(.system(size: 13.5, weight: .semibold)).frame(height: 20)
-                    .focused($focus, equals: .name)
-                    .onSubmit { goToPoint(0) }
-                    .onKeyPress(.return, phases: .down) { $0.modifiers.contains(.command) ? newSession() : .ignored }
-                    .onKeyPress(.downArrow) { goToPoint(0); return .handled }
-                    .onKeyPress(.delete) { removeIfBlank() }
-            }
-            ForEach(ui.noteDraft.points.indices, id: \.self) { k in
-                HStack(spacing: 8) {
-                    bullet()
-                    TextField(k == 0 ? "What will you get done?" : "", text: pointText(k)).textFieldStyle(.plain).font(.system(size: 12.5))
-                        .focused($focus, equals: .point(k))
-                        .onSubmit { insertPoint(at: k + 1) }
-                        .onKeyPress(.return, phases: .down) { $0.modifiers.contains(.command) ? newSession() : .ignored }
-                        .onKeyPress(.upArrow) { focus = k > 0 ? .point(k - 1) : (ui.noteNameSource == .fixed ? focus : .name); return .handled }
-                        .onKeyPress(.downArrow) { if k + 1 < ui.noteDraft.points.count { focus = .point(k + 1) }; return .handled }
-                        .onKeyPress(.delete) { removeIfEmpty(k) ? .handled : .ignored }
-                }
-            }
-        }
-        .onAppear {
-            let target: Field = if let k = ui.noteCaret { .point(k) } else if ui.noteNameSource == .fixed { .point(0) } else { .name }
-            // The fields exist only after this pass, so the caret is placed on the next one.
-            DispatchQueue.main.async { focus = target }
-        }
-        .onExitCommand { ui.commitNote(timer) }
-    }
+    static func isDone(_ kind: SessionPlan.Kind) -> Bool { if case .done = kind { true } else { false } }
 
-    // MARK: Actions
-
-    private func write(caret: Int?) {
-        guard !editing else { return }
-        if done && caret == nil { return }  // a finished session's name is its record; its points can still be ticked or edited
-        ui.beginNote(index, kind: segment.kind, timer: timer, caret: caret)
-    }
-
-    static func addSession(after index: Int, timer: TimerModel, ui: PopoverState) {
-        ui.commitNote(timer)
-        let at = withAnimation(Theme.spring) { timer.addSession(after: index) }
-        ui.beginNote(at, kind: .planned, timer: timer)
-    }
-
-    static func remove(_ index: Int, timer: TimerModel, ui: PopoverState) {
-        guard timer.canRemoveSession(at: index) else { return }
-        if ui.editingSession == index { ui.editingSession = nil } else { ui.commitNote(timer) }
-        withAnimation(Theme.spring) {
-            timer.removeSession(at: index)
-            ui.selectedSession = max(0, index - 1)
+    /// Every line in order, for ↑ and ↓: names still to come, points, and the new point under the focused session.
+    private var lines: [PlanLine] {
+        plan.segments.indices.flatMap { i in
+            (Self.isDone(plan.segments[i].kind) ? [] : [PlanLine.name(i)])
+                + timer.stats.note(at: i).points.indices.map { .point(i, $0) }
+                + (focus?.row == i ? [.newPoint(i)] : [])
         }
     }
 
-    private func newSession() -> KeyPress.Result {
-        Self.addSession(after: index, timer: timer, ui: ui)
-        return .handled
+    private func step(_ line: PlanLine, _ by: Int) {
+        guard let at = lines.firstIndex(of: line), let next = lines[safe: at + by] else { return }
+        focus = next
     }
 
-    private func toggle(_ k: Int) {
-        var changed = note
-        guard changed.points.indices.contains(k) else { return }
-        changed.points[k].done.toggle()
-        timer.stats.setNote(changed, at: index)
+    private func submit(_ line: PlanLine) {
+        if case .newPoint(let i) = line { commitDraft(i) } else { focus = .newPoint(line.row) }
     }
 
-    /// Reads and writes by position, so a point removed while its field is on screen can't crash it.
-    private func pointText(_ k: Int) -> Binding<String> {
-        Binding(get: { ui.noteDraft.points[safe: k]?.text ?? "" },
-                set: { if ui.noteDraft.points.indices.contains(k) { ui.noteDraft.points[k].text = $0 } })
-    }
-
-    /// From the name, ↩ goes to the first point, making it only if there isn't an empty one waiting.
-    private func goToPoint(_ k: Int) {
-        if ui.noteDraft.points.isEmpty { ui.noteDraft.points = [.init(text: "")] }
-        focus = .point(min(k, ui.noteDraft.points.count - 1))
-    }
-
-    private func insertPoint(at k: Int) {
-        // ↩ on an empty last point would only stack blank lines.
-        if k == ui.noteDraft.points.count, ui.noteDraft.points.last?.text.trimmingCharacters(in: .whitespaces).isEmpty == true { return }
-        ui.noteDraft.points.insert(.init(text: ""), at: min(k, ui.noteDraft.points.count))
-        focus = .point(k)
-    }
-
-    /// ⌫ in an empty point removes it and goes back up a line.
-    private func removeIfEmpty(_ k: Int) -> Bool {
-        guard ui.noteDraft.points[safe: k]?.text.isEmpty == true else { return false }
-        if ui.noteDraft.points.count > 1 { ui.noteDraft.points.remove(at: k) }
-        focus = k > 0 ? .point(k - 1) : (ui.noteNameSource == .fixed ? focus : .name)
+    /// ⌫ on an empty line: the caret moves up (an empty point goes with it); an empty name with nothing under it takes the session out.
+    private func backspace(_ line: PlanLine) -> Bool {
+        switch line {
+        case .name(let i):
+            guard timer.stats.note(at: i).points.isEmpty, timer.canRemoveSession(at: i) else { return false }
+            remove(i)
+        case .point, .newPoint:
+            // Moving the caret up is enough: leaving an empty point removes it.
+            let at = lines.firstIndex(of: line) ?? 0
+            focus = at > 0 ? lines[at - 1] : nil
+        }
         return true
     }
 
-    /// ⌫ in an empty name with nothing written takes the session out.
-    private func removeIfBlank() -> KeyPress.Result {
-        let blank = ui.noteDraft.title.isEmpty && ui.noteDraft.points.allSatisfy { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard blank, timer.canRemoveSession(at: index) else { return .ignored }
-        Self.remove(index, timer: timer, ui: ui)
-        return .handled
+    /// The caret left a line: a written new point joins the list, an emptied point goes.
+    private func left(_ old: PlanLine?, for new: PlanLine?) {
+        switch old {
+        case .newPoint(let i): commitDraft(i)
+        case .point(let i, let k) where timer.stats.note(at: i).points[safe: k]?.text.trimmingCharacters(in: .whitespaces).isEmpty == true:
+            edit(i) { $0.points.remove(at: k) }
+            if case .point(i, let j)? = new, j > k { focus = .point(i, j - 1) }
+        default: break
+        }
+    }
+
+    private func commitDraft(_ i: Int) {
+        let text = draft.trimmingCharacters(in: .whitespaces)
+        draft = ""
+        if !text.isEmpty { edit(i) { $0.points.append(.init(text: text)) } }
+    }
+
+    private func edit(_ i: Int, _ change: (inout SessionNote) -> Void) {
+        var note = timer.stats.note(at: i)
+        change(&note)
+        timer.stats.setNote(note, at: i)
+    }
+
+    private func addSession(after i: Int) {
+        let at = withAnimation(Theme.spring) { timer.addSession(after: i) }
+        DispatchQueue.main.async { focus = .name(at) }  // its field exists from the next pass
+    }
+
+    private func remove(_ i: Int) {
+        if focus?.row == i { focus = nil }
+        withAnimation(Theme.spring) { timer.removeSession(at: i) }
     }
 }

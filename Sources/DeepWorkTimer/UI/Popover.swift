@@ -23,48 +23,13 @@ final class PopoverState {
     var tourStep: Int?
     /// Today's sessions, opened from the footer's dots.
     var planOpen = false
-    /// The row ↑ and ↓ have moved to; while there is one, ↩ edits it instead of starting.
-    var selectedSession: Int?
-    /// The session whose name and points are being written, and the draft.
-    var editingSession: Int?
-    var noteDraft = SessionNote()
-    /// Where an edited session's name is kept: the timer's title (the running or next session), its note, or nowhere (done).
-    enum NameSource { case title, note, fixed }
-    var noteNameSource = NameSource.note
-    /// Where the caret goes when writing starts: the name (nil) or a point, so one click lands where you clicked.
-    var noteCaret: Int?
+    /// A line in today's sessions has the caret: single-key shortcuts and ↩ to start must not fire.
+    var planFocused = false
 
     /// Typing in a field: single-key shortcuts (Space, =, -) must not fire.
-    var editingText: Bool { editingTime || editingTitle || editingSession != nil }
+    var editingText: Bool { editingTime || editingTitle || planFocused }
 
-    func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) }; commitNote(timer) }
-
-    func beginNote(_ index: Int, kind: SessionPlan.Kind, timer: TimerModel, caret: Int? = nil) {
-        commitNote(timer)
-        noteCaret = caret
-        let source: NameSource = switch kind {
-        case .done: .fixed
-        case .current, .next: .title
-        case .planned: .note
-        }
-        noteDraft = timer.stats.note(at: index)
-        if source == .title { noteDraft.title = timer.intention }
-        if noteDraft.points.isEmpty { noteDraft.points = [.init(text: "")] }  // ready for the first point
-        noteNameSource = source
-        editingSession = index
-        selectedSession = index
-    }
-
-    /// Saves the draft, dropping empty points; a title-named session's name goes to the timer.
-    func commitNote(_ timer: TimerModel) {
-        guard let index = editingSession else { return }
-        editingSession = nil
-        var note = noteDraft
-        note.title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        note.points = note.points.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-        if noteNameSource == .title { timer.intention = note.title; note.title = timer.stats.note(at: index).title }
-        timer.stats.setNote(note, at: index)
-    }
+    func willClose(timer: TimerModel) { if editingTitle { commitTitle(timer) } }
 
     func beginTitleEdit(_ timer: TimerModel) {
         titleDraft = timer.intention
@@ -167,7 +132,7 @@ struct MenuContentView: View {
         .background(Color.clear.contentShape(Rectangle()).onTapGesture {
             if ui.editingTitle { ui.commitTitle(timer) }
             if ui.editingTime { ui.editingTime = false }
-            ui.commitNote(timer)
+            NSApp.keyWindow?.makeFirstResponder(nil)
         })
     }
 }
@@ -466,7 +431,7 @@ private struct ActionsView: View {
                         Label(p.primaryTitle, systemImage: p.primarySymbol)
                             .font(.system(size: 12.5, weight: .semibold)).contentTransition(.symbolEffect(.replace))
                     }
-                    .keyboardShortcut(ui.editingText || ui.selectedSession != nil ? nil : p.phase == .idle ? .defaultAction : p.phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
+                    .keyboardShortcut(ui.editingText ? nil : p.phase == .idle ? .defaultAction : p.phase == .work ? KeyboardShortcut(.space, modifiers: []) : nil)
                     .help(p.primaryHelp)
                     // Paused, it's just Resume and End: adding time can wait until you're back.
                     if (p.phase == .work && !p.paused) || (timer.canContinueSession && !p.breakReady) {

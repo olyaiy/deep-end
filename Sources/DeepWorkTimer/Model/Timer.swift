@@ -123,6 +123,14 @@ final class TimerModel {
         if index < nextSessionIndex { return stats.today.entries[index].intention }
         return index == nextSessionIndex ? intention : stats.note(at: index).title
     }
+    /// Renames a session still to come; the running or next one's name is the title.
+    func setSessionName(_ name: String, at index: Int) {
+        if index == nextSessionIndex { intention = name } else if index > nextSessionIndex {
+            var note = stats.note(at: index)
+            note.title = name
+            stats.setNote(note, at: index)
+        }
+    }
     /// Can be taken out of the plan: a session still to come, not one that's done or running.
     func canRemoveSession(at index: Int) -> Bool { index > nextSessionIndex || (index == nextSessionIndex && phase != .work) }
 

@@ -63,7 +63,10 @@ struct FooterView: View {
             let plan = plan(at: context.date)
             VStack(spacing: 0) {
                 row(plan)
-                if ui.planOpen { DayPlanView(plan: plan, goalMet: timer.stats.today.focusSeconds >= TimeInterval(goalMinutes * 60)) }
+                if ui.planOpen {
+                    DayPlanView(plan: plan, goalMet: timer.stats.today.focusSeconds >= TimeInterval(goalMinutes * 60))
+                        .transition(.opacity.combined(with: .offset(y: -6)))
+                }
             }
         }
     }
@@ -107,11 +110,7 @@ struct FooterView: View {
         .padding(.leading, -2)
     }
 
-    private func togglePlan() {
-        if ui.planOpen { ui.commitNote(timer); ui.selectedSession = nil }
-        withAnimation(Theme.morph) { ui.planOpen.toggle() }
-    }
-
+    private func togglePlan() { withAnimation(Theme.morph) { ui.planOpen.toggle() } }
 }
 
 /// The date like a tear-off calendar page; hovering turns the month into "History ›", which a click opens.

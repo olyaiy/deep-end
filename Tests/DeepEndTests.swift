@@ -120,6 +120,14 @@ struct TimerTests {
         #expect(!busy.canRemoveSession(at: 0) && busy.canRemoveSession(at: 1))
     }
 
+    @Test func renamingASessionWritesTheTitleOrItsNote() {
+        let timer = TimerModel(stats: StatsStore(days: [:]), live: false)
+        timer.stats.setNote(SessionNote(title: "Old", points: [.init(text: "Intro")]), at: 1)
+        timer.setSessionName("Inbox", at: 0)  // the next session is the title
+        timer.setSessionName("Essay", at: 1)
+        #expect(timer.intention == "Inbox" && timer.sessionName(at: 1) == "Essay" && timer.stats.note(at: 1).points.count == 1)
+    }
+
     @Test func readsDaysSavedBeforeSessionNotes() throws {
         let json = #"{"day":"2026-12-01","sessions":1,"focusSeconds":3000,"entries":[{"intention":"Inbox","seconds":3000,"endedAt":786543210,"completed":true}]}"#
         let day = try JSONDecoder().decode(DailyStats.self, from: Data(json.utf8))
