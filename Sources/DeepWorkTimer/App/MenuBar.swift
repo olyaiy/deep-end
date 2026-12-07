@@ -159,8 +159,29 @@ private final class MenuPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        contentView.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     override var canBecomeKey: Bool { true }
+
+    private var keyFromHover = false
+    /// Shown by a finished timer it isn't key, and macOS only shows the hand cursor over links in the key window. Being
+    /// a non-activating panel, taking key here leaves the app you were in active.
+    override func mouseEntered(with event: NSEvent) {
+        guard !isKeyWindow else { return }
+        keyFromHover = true
+        makeKey()
+    }
+    /// Leaving without a click hands the keyboard back, so typing in that app doesn't land here.
+    override func mouseExited(with event: NSEvent) {
+        guard keyFromHover, isVisible, !NSApp.isActive else { return }
+        keyFromHover = false
+        orderOut(nil)
+        orderFrontRegardless()
+    }
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .keyDown { keyFromHover = false }
+        super.sendEvent(event)
+    }
 
     /// Escape closes it, like a menu.
     override func cancelOperation(_ sender: Any?) { MainActor.assumeIsolated { MenuBarController.shared?.close() } }

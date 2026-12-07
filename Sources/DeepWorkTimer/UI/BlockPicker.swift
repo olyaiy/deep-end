@@ -154,7 +154,7 @@ struct BlockPickerView: View {
                 TextField("Category name", text: Bindable(ui).newCategoryName)
                     .textFieldStyle(.plain).font(.system(size: 13)).onSubmit(createCategory)
                     .onExitCommand { ui.addingCategory = false; ui.newCategoryName = "" }
-                Button("Add", action: createCategory).buttonStyle(.borderless).font(.system(size: 12, weight: .semibold))
+                Button("Add", action: createCategory).buttonStyle(.borderless).pointerStyle(.link).font(.system(size: 12, weight: .semibold))
                     .disabled(ui.newCategoryName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(.horizontal, 8).frame(height: 40)
@@ -319,7 +319,7 @@ private struct CategoryRow: View {
                     Button(role: .destructive) { blocker.deleteCategory(category) } label: {
                         Label("Delete category", systemImage: "trash").font(.system(size: 11.5))
                     }
-                    .buttonStyle(.borderless).foregroundStyle(.red)
+                    .buttonStyle(.borderless).pointerStyle(.link).foregroundStyle(.red)
                 }
             } else if !locked {
                 Text("Click a site to allow it.").font(.system(size: 10.5)).foregroundStyle(.tertiary)
