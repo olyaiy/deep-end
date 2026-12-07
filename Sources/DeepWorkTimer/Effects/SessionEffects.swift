@@ -258,6 +258,9 @@ final class FocusController {
                   let reply = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any], reply["id"] as? String == id else { continue }
             if reply["ok"] as? Bool == true {
                 state = .ready
+                // macOS no longer lets the helper restart the Focus daemon (SIP blocks launchctl kickstart), so it never
+                // rereads the database. Ending it works: Control Center comes straight back and starts it again.
+                if request["action"] == "on" || reply["ended"] as? Bool == true { Shell.spawn("/usr/bin/killall", ["donotdisturbd", "ControlCenter"]) }
                 let list = (reply["modes"] as? [[String: String]] ?? []).compactMap { item in
                     item["id"].flatMap { id in item["name"].map { Mode(id: id, name: $0) } }
                 }
