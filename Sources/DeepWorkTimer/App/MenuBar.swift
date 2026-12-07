@@ -13,15 +13,15 @@ final class MenuBarController: NSObject {
     private var ticker: Timer?
     private var prefs: PrefObserver?
     private var pendingShrink: DispatchWorkItem?
-    private let idealSize: () -> NSSize
+    /// The content's size as last laid out; the window opens at it.
+    private var size = NSSize(width: 420, height: 229)
     var isOpen: Bool { panel.isVisible }
     init(timer: TimerModel) {
         self.timer = timer
         var fit: (CGSize) -> Void = { _ in }
-        let host = NSHostingController(rootView: PopoverHost(state: popover, fit: { fit($0) }).environment(timer))
-        host.sizingOptions = []
-        idealSize = { host.sizeThatFits(in: .zero) }
-        panel = MenuPanel(contentViewController: host)
+        let content = NSHostingView(rootView: PopoverHost(state: popover, fit: { fit($0) }).environment(timer))
+        content.sizingOptions = []  // the window is sized here, in `fit`, with its top held still
+        panel = MenuPanel(contentView: content)
         super.init()
         fit = { [weak self] in self?.fit($0) }
         Self.shared = self
@@ -44,9 +44,8 @@ final class MenuBarController: NSObject {
             // The content only exists while the window is open; build it before placing the window.
             popover.isOpen = true
             pendingShrink?.cancel()
-            // Its exact size before it's shown, so the first frame is already laid out where it stays.
-            panel.contentViewController?.view.layoutSubtreeIfNeeded()
-            panel.setContentSize(idealSize())
+            panel.setContentSize(size)
+            panel.contentView?.layoutSubtreeIfNeeded()
         }
         position()
         if focus {
@@ -93,16 +92,15 @@ final class MenuBarController: NSObject {
         panel.setFrameTopLeftPoint(NSPoint(x: x, y: buttonFrame.minY - 6))
     }
 
-    /// The window follows the content's height with its top held under the menu bar. SwiftUI's own window sizing
-    /// centres the old content in the new size and slides it, which moves everything; this keeps it still.
-    /// Growing happens at once so the content animates into the room; shrinking waits until it has animated away.
+    /// The window follows the content's size with its top held under the menu bar. Growing happens at once so the
+    /// content animates into the room; shrinking waits until it has animated away.
     private func fit(_ size: CGSize) {
+        self.size = size
         pendingShrink?.cancel()
-        let resize = { [weak self] in
-            guard let self, self.panel.frame.size != size else { return }
-            let frame = self.panel.frame
-            self.panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
-            self.panel.invalidateShadow()
+        let resize = { [panel] in
+            let frame = panel.frame
+            panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
+            panel.invalidateShadow()
         }
         guard size.height < panel.frame.height, panel.isVisible else { return resize() }
         let work = DispatchWorkItem { MainActor.assumeIsolated { resize() } }
@@ -151,9 +149,9 @@ final class MenuBarController: NSObject {
 
 /// A borderless panel that takes keyboard input without making the app take over the screen.
 private final class MenuPanel: NSPanel {
-    init(contentViewController: NSViewController) {
+    init(contentView: NSView) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        self.contentViewController = contentViewController
+        self.contentView = contentView
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
@@ -173,16 +171,17 @@ private struct PopoverHost: View {
     let state: PopoverState
     let fit: (CGSize) -> Void
     var body: some View {
-        if state.isOpen {
-            MenuContentView()
-                .environment(state)
-                // Always its full height: squeezed into the old window for a frame, the rows would pile up and then spring apart.
-                .fixedSize(horizontal: false, vertical: true)
-                .background(VisualEffectBackground())
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { fit($0) }
-                // Pinned to the top, so while the window is taller than the content (it shrinks last) nothing moves.
-                .frame(maxHeight: .infinity, alignment: .top)
+        // The root always fills the window exactly and the content hangs from its top at its own full height. While
+        // the window catches up with a new height nothing is squeezed or re-centred, so nothing in the popover moves.
+        Color.clear.overlay(alignment: .top) {
+            if state.isOpen {
+                MenuContentView()
+                    .environment(state)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(VisualEffectBackground())
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { fit($0) }
+            }
         }
     }
 }
