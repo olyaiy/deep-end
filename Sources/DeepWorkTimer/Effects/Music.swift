@@ -69,6 +69,12 @@ final class MusicController {
         refreshSoon()
     }
 
+    /// Brings Spotify forward; it's the only player that shows a track here.
+    func openPlayer() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.spotifyID) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     // MARK: Session hooks
     /// `continuing`: carrying on a session that just ended, so pick the music back up rather than restart the playlist.
     func sessionStarted(continuing: Bool = false) {

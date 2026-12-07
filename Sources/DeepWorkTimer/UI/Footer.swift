@@ -252,7 +252,23 @@ struct MusicStrip: View {
         }
     }
 
+    /// The cover opens the player; hovered, it lifts a little.
     private func artwork(_ track: MusicController.Track) -> some View {
+        Hoverable { hovered in
+            Button {
+                MenuBarController.shared?.close()
+                music.openPlayer()
+            } label: {
+                cover(track)
+                    .scaleEffect(hovered ? 1.12 : 1)
+                    .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 4 : 0, y: hovered ? 2 : 0)
+                    .animation(Theme.spring, value: hovered)
+            }
+            .buttonStyle(PressStyle()).pointerStyle(.link).help("Open Spotify")
+        }
+    }
+
+    private func cover(_ track: MusicController.Track) -> some View {
         Group {
             if let url = track.artworkURL {
                 AsyncImage(url: url) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Theme.fill }
