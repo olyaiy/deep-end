@@ -17,13 +17,13 @@ final class MenuBarController: NSObject {
     var isOpen: Bool { panel.isVisible }
     init(timer: TimerModel) {
         self.timer = timer
-        var fit: (CGFloat) -> Void = { _ in }
+        var fit: (CGSize) -> Void = { _ in }
         let host = NSHostingController(rootView: PopoverHost(state: popover, fit: { fit($0) }).environment(timer))
         host.sizingOptions = []
         idealSize = { host.sizeThatFits(in: .zero) }
         panel = MenuPanel(contentViewController: host)
         super.init()
-        fit = { [weak self] in self?.fit(height: $0) }
+        fit = { [weak self] in self?.fit($0) }
         Self.shared = self
         if let button = statusItem.button {
             button.target = self
@@ -45,8 +45,8 @@ final class MenuBarController: NSObject {
             popover.isOpen = true
             pendingShrink?.cancel()
             // Its exact size before it's shown, so the first frame is already laid out where it stays.
-            panel.setContentSize(idealSize())
             panel.contentViewController?.view.layoutSubtreeIfNeeded()
+            panel.setContentSize(idealSize())
         }
         position()
         if focus {
@@ -96,15 +96,15 @@ final class MenuBarController: NSObject {
     /// The window follows the content's height with its top held under the menu bar. SwiftUI's own window sizing
     /// centres the old content in the new size and slides it, which moves everything; this keeps it still.
     /// Growing happens at once so the content animates into the room; shrinking waits until it has animated away.
-    private func fit(height: CGFloat) {
+    private func fit(_ size: CGSize) {
         pendingShrink?.cancel()
         let resize = { [weak self] in
-            guard let self, self.panel.frame.height != height else { return }
+            guard let self, self.panel.frame.size != size else { return }
             let frame = self.panel.frame
-            self.panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)
+            self.panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
             self.panel.invalidateShadow()
         }
-        guard height < panel.frame.height, panel.isVisible else { return resize() }
+        guard size.height < panel.frame.height, panel.isVisible else { return resize() }
         let work = DispatchWorkItem { MainActor.assumeIsolated { resize() } }
         pendingShrink = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
@@ -171,7 +171,7 @@ private final class MenuPanel: NSPanel {
 /// Only exists while the popover is open: a closed popover does no work at all.
 private struct PopoverHost: View {
     let state: PopoverState
-    let fit: (CGFloat) -> Void
+    let fit: (CGSize) -> Void
     var body: some View {
         if state.isOpen {
             MenuContentView()
@@ -180,7 +180,7 @@ private struct PopoverHost: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .background(VisualEffectBackground())
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fit($0) }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { fit($0) }
                 // Pinned to the top, so while the window is taller than the content (it shrinks last) nothing moves.
                 .frame(maxHeight: .infinity, alignment: .top)
         }
