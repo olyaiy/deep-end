@@ -12,7 +12,7 @@ struct BlockPickerView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if !blocker.helperInstalled { setupBanner }
+            if !blocker.helperInstalled || blocker.helperOutdated { setupBanner }
             if let error = blocker.lastError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5)).foregroundStyle(.orange)
@@ -134,12 +134,14 @@ struct BlockPickerView: View {
     private var setupBanner: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("One-time setup").font(.system(size: 12, weight: .semibold))
-                Text("macOS asks for your password once so the timer can block sites.")
+                let update = blocker.helperInstalled
+                Text(update ? "Update blocking" : "One-time setup").font(.system(size: 12, weight: .semibold))
+                Text(update ? "macOS asks for your password once more so unblocked sites open straight away."
+                            : "macOS asks for your password once so the timer can block sites.")
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Button("Set Up…") { blocker.installHelper() }.buttonStyle(.borderedProminent).controlSize(.small)
+            Button(blocker.helperInstalled ? "Update…" : "Set Up…") { blocker.installHelper() }.buttonStyle(.borderedProminent).controlSize(.small)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.red.opacity(0.08)))

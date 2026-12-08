@@ -55,6 +55,8 @@ final class SiteBlocker {
         }
     }
     private(set) var helperInstalled = false
+    /// Installed by an earlier build; it still blocks, but needs the password once more to take the current script.
+    private(set) var helperOutdated = false
     private(set) var lastError: String?
     nonisolated static let helperPath = "/usr/local/libexec/deepwork-block"
     private static let settingsKey = "block.settings", activeKey = "block.active"
@@ -153,6 +155,7 @@ final class SiteBlocker {
     func refreshHelperStatus() {
         helperInstalled = FileManager.default.isExecutableFile(atPath: Self.helperPath)
             && FileManager.default.fileExists(atPath: "/etc/sudoers.d/deepworktimer")
+        helperOutdated = helperInstalled && (try? String(contentsOfFile: Self.helperPath, encoding: .utf8)) != Self.helperScript
     }
     /// Installs the helper and sudoers rule; osascript shows the standard admin password prompt.
     func installHelper() {
@@ -198,7 +201,9 @@ final class SiteBlocker {
         rm -f "$rule"
         """
     }
-    /// Runs as root. Only writes "0.0.0.0 <domain>" lines between its own markers, only for valid domain names.
+    /// Runs as root. Only writes block lines between its own markers, only for valid domain names.
+    /// 255.255.255.255 fails at once and nothing can listen on it. 0.0.0.0 and :: reach this Mac, so a local dev proxy
+    /// could answer for a blocked site with a valid certificate, and browsers kept that connection after unblocking.
     private static let helperScript = #"""
     #!/bin/bash
     # Deep Work Timer site blocker: deepwork-block apply|clear (domains on stdin for apply)
@@ -217,7 +222,7 @@ final class SiteBlocker {
           d=$(printf '%s' "$d" | tr 'A-Z' 'a-z')
           [ ${#d} -le 253 ] || continue
           [[ "$d" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || continue
-          printf '0.0.0.0 %s\n:: %s\n' "$d" "$d" >> "$tmp"
+          printf '255.255.255.255 %s\n::ffff:255.255.255.255 %s\n' "$d" "$d" >> "$tmp"
           count=$((count + 1))
           [ $count -lt 5000 ] || break
         done
