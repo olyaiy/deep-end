@@ -59,7 +59,7 @@ final class SiteBlocker {
     private(set) var helperOutdated = false
     private(set) var lastError: String?
     nonisolated static let helperPath = "/usr/local/libexec/deepwork-block"
-    private static let settingsKey = "block.settings", activeKey = "block.active"
+    private static let settingsKey = "block.settings", activeKey = "block.active", appliedKey = "block.applied"
     private var isBlocking: Bool { UserDefaults.standard.bool(forKey: Self.activeKey) }
     private init() {
         settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(BlockSettings.self, from: $0) } ?? BlockSettings()
@@ -131,19 +131,24 @@ final class SiteBlocker {
         guard helperInstalled else { return }
         // Cover the common variants a browser might hit.
         let hosts = sites.flatMap { d in d.split(separator: ".").count > 2 ? [d] : [d, "www." + d, "m." + d, "mobile." + d] }
-        runHelper(sites.isEmpty ? "clear" : "apply", input: hosts.joined(separator: "\n"))
+        // Only a newly blocked site needs the browser's connections dropped, not an unblock or the same list again.
+        let added = !Set(hosts).isSubset(of: UserDefaults.standard.stringArray(forKey: Self.appliedKey) ?? [])
+        UserDefaults.standard.set(hosts, forKey: Self.appliedKey)
+        runHelper(sites.isEmpty ? "clear" : "apply", input: hosts.joined(separator: "\n"), dropConnections: added)
     }
 
     func clear() {
         let wasActive = isBlocking
         UserDefaults.standard.set(false, forKey: Self.activeKey)
+        UserDefaults.standard.removeObject(forKey: Self.appliedKey)
         if wasActive && helperInstalled { runHelper("clear", input: "") }
     }
-    private func runHelper(_ command: String, input: String) {
+    private func runHelper(_ command: String, input: String, dropConnections: Bool = false) {
         Task {
             do {
                 try await Shell.run("/usr/bin/sudo", ["-n", Self.helperPath, command], input: input)
                 lastError = nil
+                if dropConnections { dropBrowserConnections() }
             } catch {
                 NSLog("Deep End blocker %@ failed: %@", command, String(describing: error))
                 lastError = "Couldn't update blocked sites."
@@ -151,11 +156,20 @@ final class SiteBlocker {
         }
     }
 
+    /// A browser keeps using a connection it already has, whatever /etc/hosts says, so a site that's open would stay
+    /// open. Ending a Chromium browser's network process drops them all, and the browser starts it again at once.
+    private func dropBrowserConnections() {
+        let browsers = Set(NSWorkspace.shared.urlsForApplications(toOpen: URL(string: "https://example.com")!).map(\.path))
+        for path in Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleURL?.path)) where browsers.contains(path) {
+            Shell.spawn("/usr/bin/pkill", ["-f", NSRegularExpression.escapedPattern(for: path) + "/.*network\\.mojom\\.NetworkService"])
+        }
+    }
+
     // MARK: One-time setup
     func refreshHelperStatus() {
         helperInstalled = FileManager.default.isExecutableFile(atPath: Self.helperPath)
             && FileManager.default.fileExists(atPath: "/etc/sudoers.d/deepworktimer")
-        helperOutdated = helperInstalled && (try? String(contentsOfFile: Self.helperPath, encoding: .utf8)) != Self.helperScript
+        helperOutdated = helperInstalled && (try? String(contentsOfFile: Self.helperPath, encoding: .utf8))?.contains("255.255.255.255 %s") != true
     }
     /// Installs the helper and sudoers rule; osascript shows the standard admin password prompt.
     func installHelper() {
