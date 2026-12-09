@@ -123,9 +123,9 @@ final class TimerModel {
         if index < nextSessionIndex { return stats.today.entries[index].intention }
         return index == nextSessionIndex ? intention : stats.note(at: index).title
     }
-    /// Renames a session still to come; the running or next one's name is the title.
+    /// Renames a session: a finished one's record, the running or next one's title, or one still to come.
     func setSessionName(_ name: String, at index: Int) {
-        if index == nextSessionIndex { intention = name } else if index > nextSessionIndex {
+        if index < nextSessionIndex { stats.renameEntry(at: index, to: name) } else if index == nextSessionIndex { intention = name } else {
             var note = stats.note(at: index)
             note.title = name
             stats.setNote(note, at: index)

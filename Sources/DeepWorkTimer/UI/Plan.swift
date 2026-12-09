@@ -48,18 +48,14 @@ struct DayPlanView: View {
                 SessionDot(kind: kind, goalMet: goalMet).frame(width: 10, height: 10).scaleEffect(hovered ? 1.3 : 1).padding(.top, 5)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
-                        // A finished session's name is its record; its points can still be ticked or written.
+                        field(.name(i), "Session \(i + 1)", Binding(get: { timer.sessionName(at: i) }, set: { timer.setSessionName($0, at: i) }))
+                            .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(done ? .secondary : .primary)
                         if done {
-                            Text(timer.sessionName(at: i)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
                             Spacer(minLength: 8)
                             if let entry = timer.stats.today.entries[safe: i] { took(entry, hovered: hovered) }
-                        } else {
-                            field(.name(i), "Session \(i + 1)", Binding(get: { timer.sessionName(at: i) }, set: { timer.setSessionName($0, at: i) }))
-                                .font(.system(size: 13.5, weight: .semibold))
-                            if hovered && timer.canRemoveSession(at: i) {
-                                CircleButton(symbol: "xmark", label: "Remove this session", iconSize: 8.5, size: 20, weight: .bold, quiet: true) { remove(i) }
-                                    .transition(.opacity)
-                            }
+                        } else if hovered && timer.canRemoveSession(at: i) {
+                            CircleButton(symbol: "xmark", label: "Remove this session", iconSize: 8.5, size: 20, weight: .bold, quiet: true) { remove(i) }
+                                .transition(.opacity)
                         }
                     }
                     .frame(height: 20)
@@ -85,7 +81,7 @@ struct DayPlanView: View {
             }
             .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            .onTapGesture { focus = done ? .newPoint(i) : .name(i) }
+            .onTapGesture { focus = .name(i) }
         }
     }
 
@@ -130,11 +126,10 @@ struct DayPlanView: View {
 
     static func isDone(_ kind: SessionPlan.Kind) -> Bool { if case .done = kind { true } else { false } }
 
-    /// Every line in order, for ↑ and ↓: names still to come, points, and the new point under the focused session.
+    /// Every line in order, for ↑ and ↓: names, points, and the new point under the focused session.
     private var lines: [PlanLine] {
         plan.segments.indices.flatMap { i in
-            (Self.isDone(plan.segments[i].kind) ? [] : [PlanLine.name(i)])
-                + timer.stats.note(at: i).points.indices.map { .point(i, $0) }
+            [PlanLine.name(i)] + timer.stats.note(at: i).points.indices.map { .point(i, $0) }
                 + (focus?.row == i ? [.newPoint(i)] : [])
         }
     }

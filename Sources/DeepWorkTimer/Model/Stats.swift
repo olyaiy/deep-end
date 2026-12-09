@@ -82,6 +82,10 @@ final class StatsStore {
     func record(_ entry: DailyStats.Entry) {
         update { $0.focusSeconds += entry.seconds; if entry.completed { $0.sessions += 1 }; $0.entries.append(entry) }
     }
+    func renameEntry(at index: Int, to name: String) {
+        guard today.entries[safe: index].map({ $0.intention != name }) == true else { return }
+        update { $0.entries[index].intention = name }
+    }
     func note(at index: Int) -> SessionNote { today.notes[safe: index] ?? SessionNote() }
     func setNote(_ note: SessionNote, at index: Int) {
         guard index >= 0, note != self.note(at: index) else { return }

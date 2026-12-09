@@ -126,6 +126,9 @@ struct TimerTests {
         timer.setSessionName("Inbox", at: 0)  // the next session is the title
         timer.setSessionName("Essay", at: 1)
         #expect(timer.intention == "Inbox" && timer.sessionName(at: 1) == "Essay" && timer.stats.note(at: 1).points.count == 1)
+        timer.stats.record(.init(intention: "Inbx", seconds: 1500, endedAt: .now, completed: true))
+        timer.setSessionName("Inbox zero", at: 0)  // a finished session's record
+        #expect(timer.stats.today.entries[0].intention == "Inbox zero" && timer.stats.today.entries[0].seconds == 1500)
     }
 
     @Test func readsDaysSavedBeforeSessionNotes() throws {
